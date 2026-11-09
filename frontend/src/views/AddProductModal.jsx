@@ -7,8 +7,6 @@ import {
 } from 'lucide-react';
 
 export default function AddProductModal({ isOpen, onClose, onProductCreated }) {
-  if (!isOpen) return null;
-
   const { currentShop } = useAuth();
   const shopType = currentShop?.type || 'Grocery Store';
 
@@ -56,6 +54,7 @@ export default function AddProductModal({ isOpen, onClose, onProductCreated }) {
 
   // Fetch categories & locations
   useEffect(() => {
+    if (!isOpen) return;
     const fetchData = async () => {
       try {
         const catRes = await apiRequest('/categories');
@@ -120,6 +119,8 @@ export default function AddProductModal({ isOpen, onClose, onProductCreated }) {
       setLoading(false);
     }
   };
+
+  if (!isOpen) return null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">

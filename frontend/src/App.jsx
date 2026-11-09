@@ -22,6 +22,7 @@ import BatchesView from './views/BatchesView';
 import PricingView from './views/PricingView';
 import AlertsView from './views/AlertsView';
 import ReportsView from './views/ReportsView';
+import AIAnalyticsView from './views/AIAnalyticsView';
 import StaffView from './views/StaffView';
 import SettingsView from './views/SettingsView';
 import ImportInventoryView from './views/ImportInventoryView';
@@ -194,6 +195,10 @@ function AppContent() {
 
           {activeView === 'REPORTS' && (
             <ReportsView />
+          )}
+
+          {activeView === 'AI_ANALYTICS' && (
+            <AIAnalyticsView />
           )}
 
           {activeView === 'STAFF' && (

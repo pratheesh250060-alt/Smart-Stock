@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 
 export default function DashboardView({ onNavigate, onOpenScanner }) {
-  const { currentShop, can } = useAuth();
+  const { currentShop, can, t } = useAuth();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -51,7 +51,7 @@ export default function DashboardView({ onNavigate, onOpenScanner }) {
         <div>
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-400 text-xs font-semibold mb-2">
             <Sparkles className="w-3.5 h-3.5" />
-            <span>Store Operations Hub</span>
+            <span>{t('dashboard.title')}</span>
           </div>
           <h2 className="text-2xl font-black tracking-tight">{currentShop?.name}</h2>
           <p className="text-xs text-slate-400 mt-0.5">
@@ -107,14 +107,14 @@ export default function DashboardView({ onNavigate, onOpenScanner }) {
           className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs hover:border-slate-300 transition cursor-pointer"
         >
           <div className="flex items-center justify-between text-slate-500 text-xs font-semibold uppercase tracking-wider mb-2">
-            <span>Catalog Items</span>
+            <span>{t('dashboard.activeProducts')}</span>
             <div className="p-2 bg-emerald-50 text-emerald-600 rounded-lg">
               <Boxes className="w-4 h-4" />
             </div>
           </div>
           <div className="text-2xl font-black text-slate-900">{metrics.activeProducts || 0}</div>
           <div className="text-xs text-slate-500 mt-1 flex items-center justify-between">
-            <span>Total Units In Stock:</span>
+            <span>{t('dashboard.totalStock')}:</span>
             <span className="font-bold text-slate-800">{metrics.totalStock || 0}</span>
           </div>
         </div>
@@ -125,14 +125,14 @@ export default function DashboardView({ onNavigate, onOpenScanner }) {
           className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs hover:border-slate-300 transition cursor-pointer"
         >
           <div className="flex items-center justify-between text-slate-500 text-xs font-semibold uppercase tracking-wider mb-2">
-            <span>Low Stock Alerts</span>
+            <span>{t('dashboard.lowStock')}</span>
             <div className="p-2 bg-amber-50 text-amber-600 rounded-lg">
               <AlertTriangle className="w-4 h-4" />
             </div>
           </div>
           <div className="text-2xl font-black text-amber-600">{metrics.lowStockCount || 0}</div>
           <div className="text-xs text-slate-500 mt-1">
-            {metrics.lowStockCount > 0 ? 'Items below minimum threshold' : 'All stock levels healthy'}
+            {metrics.lowStockCount > 0 ? t('dashboard.lowStock') + ': ' + t('common.active') : t('dashboard.noData')}
           </div>
         </div>
 
@@ -142,16 +142,16 @@ export default function DashboardView({ onNavigate, onOpenScanner }) {
           className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs hover:border-slate-300 transition cursor-pointer"
         >
           <div className="flex items-center justify-between text-slate-500 text-xs font-semibold uppercase tracking-wider mb-2">
-            <span>Expiry Risk</span>
+            <span>{t('dashboard.expired')} / {t('dashboard.nearExpiry')}</span>
             <div className="p-2 bg-rose-50 text-rose-600 rounded-lg">
               <Clock className="w-4 h-4" />
             </div>
           </div>
           <div className="flex items-baseline gap-2">
             <span className="text-2xl font-black text-rose-600">{metrics.expiredCount || 0}</span>
-            <span className="text-xs font-medium text-slate-400">expired</span>
+            <span className="text-xs font-medium text-slate-400">{t('dashboard.expired')}</span>
             <span className="text-sm font-bold text-amber-600 ml-2">+{metrics.nearExpiryCount || 0}</span>
-            <span className="text-xs font-medium text-slate-400">near expiry</span>
+            <span className="text-xs font-medium text-slate-400">{t('dashboard.nearExpiry')}</span>
           </div>
           <div className="text-xs text-slate-500 mt-1">
             FEFO inventory rotation recommended
@@ -164,7 +164,7 @@ export default function DashboardView({ onNavigate, onOpenScanner }) {
           className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs hover:border-slate-300 transition cursor-pointer"
         >
           <div className="flex items-center justify-between text-slate-500 text-xs font-semibold uppercase tracking-wider mb-2">
-            <span>Inventory Valuation</span>
+            <span>{t('dashboard.inventoryValue')}</span>
             <div className="p-2 bg-blue-50 text-blue-600 rounded-lg">
               <DollarSign className="w-4 h-4" />
             </div>
@@ -173,7 +173,7 @@ export default function DashboardView({ onNavigate, onOpenScanner }) {
             ₹{Number(metrics.inventoryPurchaseValue || 0).toLocaleString()}
           </div>
           <div className="text-xs text-slate-500 mt-1 flex items-center justify-between">
-            <span>Today's Dispatches:</span>
+            <span>{t('dashboard.todaySales')}:</span>
             <span className="font-bold text-emerald-600">₹{Number(metrics.todaySalesValue || 0).toLocaleString()}</span>
           </div>
         </div>
@@ -189,13 +189,13 @@ export default function DashboardView({ onNavigate, onOpenScanner }) {
             <div className="flex items-center justify-between mb-4">
               <div className="flex items-center gap-2">
                 <MapPin className="w-4 h-4 text-blue-600" />
-                <h3 className="font-bold text-slate-900 text-sm">Storage Locations Capacity</h3>
+                <h3 className="font-bold text-slate-900 text-sm">{t('dashboard.occupancy')}</h3>
               </div>
               <button 
                 onClick={() => onNavigate('LOCATIONS')}
                 className="text-xs font-medium text-emerald-600 hover:underline flex items-center gap-1"
               >
-                <span>View all shelves</span>
+                <span>{t('dashboard.viewAll')}</span>
                 <ChevronRight className="w-3.5 h-3.5" />
               </button>
             </div>
@@ -241,13 +241,13 @@ export default function DashboardView({ onNavigate, onOpenScanner }) {
             <div className="flex items-center justify-between mb-4">
               <div className="flex items-center gap-2">
                 <ShoppingBag className="w-4 h-4 text-emerald-600" />
-                <h3 className="font-bold text-slate-900 text-sm">Stock Distribution by Category</h3>
+                <h3 className="font-bold text-slate-900 text-sm">{t('dashboard.categoryBreakdown')}</h3>
               </div>
               <button
                 onClick={() => onNavigate('CATEGORIES')}
                 className="text-xs font-medium text-emerald-600 hover:underline flex items-center gap-1"
               >
-                <span>Manage Categories</span>
+                <span>{t('common.view')}</span>
                 <ChevronRight className="w-3.5 h-3.5" />
               </button>
             </div>
@@ -285,19 +285,19 @@ export default function DashboardView({ onNavigate, onOpenScanner }) {
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-2">
             <TrendingUp className="w-4 h-4 text-emerald-600" />
-            <h3 className="font-bold text-slate-900 text-sm">Recent Traceable Stock Movements</h3>
+            <h3 className="font-bold text-slate-900 text-sm">{t('dashboard.recent')}</h3>
           </div>
           <button
             onClick={() => onNavigate('HISTORY')}
             className="text-xs font-medium text-emerald-600 hover:underline flex items-center gap-1"
           >
-            <span>View Full Transaction Ledger</span>
+            <span>{t('dashboard.viewAll')}</span>
             <ChevronRight className="w-3.5 h-3.5" />
           </button>
         </div>
 
         {recentMovements.length === 0 ? (
-          <p className="text-xs text-slate-400 py-6 text-center">No inventory transactions recorded yet.</p>
+          <p className="text-xs text-slate-400 py-6 text-center">{t('dashboard.noData')}</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">

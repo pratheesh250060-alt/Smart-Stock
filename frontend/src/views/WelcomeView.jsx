@@ -1,13 +1,14 @@
 import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { SUPPORTED_LANGUAGES } from '../i18n';
 import {
   Boxes, ShieldCheck, QrCode, Sparkles, ArrowRight,
   Store, CheckCircle2, AlertCircle, ShoppingBag, Pill, Shirt,
-  Laptop, Heart, Wrench, Building
+  Laptop, Heart, Wrench, Building, Languages
 } from 'lucide-react';
 
 export default function WelcomeView({ onLoginSuccess }) {
-  const { login, register } = useAuth();
+  const { login, register, t, language, setLanguage } = useAuth();
   const [authMode, setAuthMode] = useState('LANDING'); // 'LANDING', 'SIGN_IN', 'REGISTER'
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -100,22 +101,37 @@ export default function WelcomeView({ onLoginSuccess }) {
             <span className="font-extrabold text-xl tracking-tight text-white flex items-center gap-1.5">
               SmartStock <span className="text-emerald-400 font-black text-xs px-2 py-0.5 bg-emerald-950/60 border border-emerald-500/30 rounded-full">AI</span>
             </span>
-            <p className="text-[11px] text-slate-400 font-medium tracking-wide">Smart Inventory. Better Control.</p>
+            <p className="text-[11px] text-slate-400 font-medium tracking-wide">{t('auth.tagline')}</p>
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2 sm:gap-3">
+          <label className="flex items-center gap-1.5 px-2.5 py-2 bg-slate-800 border border-slate-700 rounded-xl text-xs text-slate-300">
+            <Languages className="w-4 h-4 text-emerald-400" />
+            <select
+              value={language}
+              onChange={(e) => setLanguage(e.target.value)}
+              className="bg-transparent text-slate-200 text-xs font-semibold focus:outline-none"
+              aria-label={t('common.language')}
+            >
+              {SUPPORTED_LANGUAGES.map((lang) => (
+                <option key={lang.code} value={lang.code} className="bg-slate-900 text-white">
+                  {lang.native}
+                </option>
+              ))}
+            </select>
+          </label>
           <button
             onClick={() => { setAuthMode('SIGN_IN'); setError(null); }}
             className="px-4 py-2 text-sm font-semibold text-slate-300 hover:text-white transition"
           >
-            Sign In
+            {t('auth.signIn')}
           </button>
           <button
             onClick={() => { setAuthMode('REGISTER'); setError(null); }}
-            className="px-5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-sm rounded-xl transition shadow-lg shadow-emerald-600/30"
+            className="hidden sm:block px-5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-sm rounded-xl transition shadow-lg shadow-emerald-600/30"
           >
-            Create an Account
+            {t('auth.createAccount')}
           </button>
         </div>
       </nav>
@@ -251,8 +267,8 @@ export default function WelcomeView({ onLoginSuccess }) {
         {/* SIGN IN FORM (Step 1) */}
         {authMode === 'SIGN_IN' && (
           <div className="max-w-md mx-auto w-full bg-slate-800/90 border border-slate-700 p-8 rounded-3xl shadow-2xl">
-            <h2 className="text-2xl font-bold text-white">Sign In to Your Account</h2>
-            <p className="text-xs text-slate-400 mt-1 mb-6">Access your shop inventory, QR codes, and sales reports</p>
+            <h2 className="text-2xl font-bold text-white">{t('auth.signInTitle')}</h2>
+            <p className="text-xs text-slate-400 mt-1 mb-6">{t('auth.welcome')}</p>
 
             {error && (
               <div className="p-3 mb-4 bg-rose-950/60 border border-rose-500/40 rounded-xl text-xs text-rose-300 flex items-center gap-2">
@@ -263,7 +279,7 @@ export default function WelcomeView({ onLoginSuccess }) {
 
             <form onSubmit={handleSignIn} className="space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">Email Address</label>
+                <label className="block text-xs font-semibold text-slate-300 mb-1.5">{t('auth.email')}</label>
                 <input
                   type="email"
                   required
@@ -275,7 +291,7 @@ export default function WelcomeView({ onLoginSuccess }) {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">Password</label>
+                <label className="block text-xs font-semibold text-slate-300 mb-1.5">{t('auth.password')}</label>
                 <input
                   type="password"
                   required
@@ -291,18 +307,18 @@ export default function WelcomeView({ onLoginSuccess }) {
                 disabled={loading}
                 className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm rounded-xl transition shadow-lg shadow-emerald-600/30"
               >
-                {loading ? 'Authenticating...' : 'Sign In'}
+                {loading ? t('auth.signingIn') : t('auth.signIn')}
               </button>
             </form>
 
             <div className="mt-6 pt-4 border-t border-slate-700 flex flex-col gap-2 text-center text-xs text-slate-400">
               <div>
-                Don't have an account?{' '}
+                {t('auth.noAccount')}{' '}
                 <button
                   onClick={() => { setAuthMode('REGISTER'); setError(null); }}
                   className="text-emerald-400 font-bold hover:underline"
                 >
-                  Create an Account
+                  {t('auth.createAccount')}
                 </button>
               </div>
               <div>
@@ -310,7 +326,7 @@ export default function WelcomeView({ onLoginSuccess }) {
                   onClick={handleQuickDemo}
                   className="text-slate-400 hover:text-emerald-300 font-medium"
                 >
-                  Or click here to launch with Demo Account
+                  {t('auth.demo')}
                 </button>
               </div>
             </div>
@@ -320,8 +336,8 @@ export default function WelcomeView({ onLoginSuccess }) {
         {/* REGISTER FORM (Step 2) */}
         {authMode === 'REGISTER' && (
           <div className="max-w-md mx-auto w-full bg-slate-800/90 border border-slate-700 p-8 rounded-3xl shadow-2xl">
-            <h2 className="text-2xl font-bold text-white">Create Your Account</h2>
-            <p className="text-xs text-slate-400 mt-1 mb-6">Register before creating your shop inventory</p>
+            <h2 className="text-2xl font-bold text-white">{t('auth.registerTitle')}</h2>
+            <p className="text-xs text-slate-400 mt-1 mb-6">{t('auth.welcome')}</p>
 
             {error && (
               <div className="p-3 mb-4 bg-rose-950/60 border border-rose-500/40 rounded-xl text-xs text-rose-300 flex items-center gap-2">
@@ -332,7 +348,7 @@ export default function WelcomeView({ onLoginSuccess }) {
 
             <form onSubmit={handleRegister} className="space-y-3.5">
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">Full Name *</label>
+                <label className="block text-xs font-semibold text-slate-300 mb-1">{t('auth.fullName')} *</label>
                 <input
                   type="text"
                   required
@@ -344,7 +360,7 @@ export default function WelcomeView({ onLoginSuccess }) {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">Email Address *</label>
+                <label className="block text-xs font-semibold text-slate-300 mb-1">{t('auth.email')} *</label>
                 <input
                   type="email"
                   required
@@ -356,7 +372,7 @@ export default function WelcomeView({ onLoginSuccess }) {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">Phone Number (Optional)</label>
+                <label className="block text-xs font-semibold text-slate-300 mb-1">{t('auth.phoneOptional')}</label>
                 <input
                   type="tel"
                   placeholder="+91 98765 43210"
@@ -368,7 +384,7 @@ export default function WelcomeView({ onLoginSuccess }) {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">Password *</label>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">{t('auth.password')} *</label>
                   <input
                     type="password"
                     required
@@ -379,7 +395,7 @@ export default function WelcomeView({ onLoginSuccess }) {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">Confirm Password *</label>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">{t('auth.confirmPassword')} *</label>
                   <input
                     type="password"
                     required
@@ -396,17 +412,17 @@ export default function WelcomeView({ onLoginSuccess }) {
                 disabled={loading}
                 className="w-full py-3 mt-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm rounded-xl transition shadow-lg shadow-emerald-600/30"
               >
-                {loading ? 'Creating Account...' : 'Create Account & Continue'}
+                {loading ? t('auth.registering') : t('auth.getStarted')}
               </button>
             </form>
 
             <div className="mt-5 pt-4 border-t border-slate-700 text-center text-xs text-slate-400">
-              Already have an account?{' '}
+              {t('auth.haveAccount')}{' '}
               <button
                 onClick={() => { setAuthMode('SIGN_IN'); setError(null); }}
                 className="text-emerald-400 font-bold hover:underline"
               >
-                Sign In
+                {t('auth.signIn')}
               </button>
             </div>
           </div>

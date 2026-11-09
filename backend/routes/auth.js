@@ -6,10 +6,32 @@ import { JWT_SECRET, authenticateToken } from '../middleware/auth.js';
 
 const router = express.Router();
 
+const SUPPORTED_LANGUAGES = ['en', 'ta', 'hi', 'te'];
+
+function publicUser(user) {
+  return {
+    id: user.id,
+    fullName: user.full_name,
+    email: user.email,
+    phone: user.phone,
+    role: user.role,
+    staffId: user.staff_id || null,
+    language: user.language || 'en'
+  };
+}
+
+function signToken(user) {
+  return jwt.sign(
+    { userId: user.id, tv: Number(user.token_version || 0) },
+    JWT_SECRET,
+    { expiresIn: '7d' }
+  );
+}
+
 // Step 2: Create an Account
 router.post('/register', (req, res) => {
   try {
-    const { fullName, email, phone, password, confirmPassword } = req.body;
+    const { fullName, email, phone, password, confirmPassword, language } = req.body;
 
     if (!fullName || !email || !password) {
       return res.status(400).json({ error: 'Full name, email, and password are required' });
@@ -30,25 +52,21 @@ router.post('/register', (req, res) => {
 
     const salt = bcrypt.genSaltSync(10);
     const passwordHash = bcrypt.hashSync(password, salt);
+    const safeLanguage = SUPPORTED_LANGUAGES.includes(language) ? language : 'en';
 
     const result = db.prepare(`
-      INSERT INTO users (full_name, email, phone, password_hash, role)
-      VALUES (?, ?, ?, ?, 'OWNER')
-    `).run(fullName.trim(), email.toLowerCase().trim(), phone || null, passwordHash);
+      INSERT INTO users (full_name, email, phone, password_hash, role, is_active, token_version, language)
+      VALUES (?, ?, ?, ?, 'OWNER', 1, 0, ?)
+    `).run(fullName.trim(), email.toLowerCase().trim(), phone || null, passwordHash, safeLanguage);
 
     const userId = result.lastInsertRowid;
-    const token = jwt.sign({ userId }, JWT_SECRET, { expiresIn: '7d' });
+    const created = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
+    const token = signToken(created);
 
     res.status(201).json({
       message: 'Account created successfully',
       token,
-      user: {
-        id: userId,
-        fullName: fullName.trim(),
-        email: email.toLowerCase().trim(),
-        phone: phone || null,
-        role: 'OWNER'
-      }
+      user: publicUser(created)
     });
   } catch (err) {
     console.error('Registration error:', err);
@@ -70,23 +88,32 @@ router.post('/login', (req, res) => {
       return res.status(401).json({ error: 'Invalid email or password' });
     }
 
+    if (user.is_active === 0) {
+      return res.status(403).json({ error: 'This account has been deactivated. Please contact your administrator.' });
+    }
+
     const isMatch = bcrypt.compareSync(password, user.password_hash);
     if (!isMatch) {
       return res.status(401).json({ error: 'Invalid email or password' });
     }
 
-    const token = jwt.sign({ userId: user.id }, JWT_SECRET, { expiresIn: '7d' });
+    // Staff without any active shop assignment and without owned shops cannot sign in.
+    if (user.role !== 'OWNER') {
+      const activeMemberships = db.prepare(
+        'SELECT COUNT(*) AS count FROM shop_users WHERE user_id = ? AND is_active = 1'
+      ).get(user.id).count;
+      const ownedShops = db.prepare('SELECT COUNT(*) AS count FROM shops WHERE owner_id = ?').get(user.id).count;
+      if (activeMemberships === 0 && ownedShops === 0) {
+        return res.status(403).json({ error: 'Your access has been revoked. Please contact the shop owner.' });
+      }
+    }
+
+    const token = signToken(user);
 
     res.json({
       message: 'Signed in successfully',
       token,
-      user: {
-        id: user.id,
-        fullName: user.full_name,
-        email: user.email,
-        phone: user.phone,
-        role: user.role
-      }
+      user: publicUser(user)
     });
   } catch (err) {
     console.error('Login error:', err);
@@ -100,11 +127,13 @@ router.get('/me', authenticateToken, (req, res) => {
     // Owned shops
     const ownedShops = db.prepare('SELECT * FROM shops WHERE owner_id = ? ORDER BY created_at DESC').all(req.user.id);
 
-    // Staff shops
+    // Staff shops (active assignments only), including assigned location details
     const staffShops = db.prepare(`
-      SELECT s.*, su.role as staff_role, su.permissions_json
+      SELECT s.*, su.role AS staff_role, su.permissions_json, su.location_id,
+        l.name AS assigned_location_name, l.code AS assigned_location_code
       FROM shops s
       JOIN shop_users su ON s.id = su.shop_id
+      LEFT JOIN locations l ON su.location_id = l.id
       WHERE su.user_id = ? AND su.is_active = 1
     `).all(req.user.id);
 
@@ -116,6 +145,33 @@ router.get('/me', authenticateToken, (req, res) => {
   } catch (err) {
     console.error('Me profile error:', err);
     res.status(500).json({ error: 'Failed to fetch user profile' });
+  }
+});
+
+// Persist the signed-in user's preferred language
+router.put('/language', authenticateToken, (req, res) => {
+  try {
+    const { language } = req.body;
+    if (!SUPPORTED_LANGUAGES.includes(language)) {
+      return res.status(400).json({ error: 'Unsupported language. Supported: en, ta, hi, te' });
+    }
+
+    db.prepare('UPDATE users SET language = ? WHERE id = ?').run(language, req.user.id);
+    res.json({ message: 'Language preference saved', language });
+  } catch (err) {
+    console.error('Save language error:', err);
+    res.status(500).json({ error: 'Failed to save language preference' });
+  }
+});
+
+// Invalidate the current session (all previously issued tokens for this account)
+router.post('/logout', authenticateToken, (req, res) => {
+  try {
+    db.prepare('UPDATE users SET token_version = COALESCE(token_version, 0) + 1 WHERE id = ?').run(req.user.id);
+    res.json({ message: 'Signed out securely' });
+  } catch (err) {
+    console.error('Logout error:', err);
+    res.status(500).json({ error: 'Failed to sign out' });
   }
 });
 

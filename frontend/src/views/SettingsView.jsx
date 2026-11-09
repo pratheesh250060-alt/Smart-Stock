@@ -3,11 +3,13 @@ import { apiRequest } from '../api';
 import { useAuth } from '../context/AuthContext';
 import {
   Settings, Sliders, HardDriveDownload, RefreshCw, CheckCircle2,
-  AlertCircle, Building2, DollarSign, Shield
+  AlertCircle, Building2, DollarSign, Shield, Languages
 } from 'lucide-react';
+import { SUPPORTED_LANGUAGES } from '../i18n';
 
 export default function SettingsView() {
-  const { currentShop, refreshShops, isOwner } = useAuth();
+  const { currentShop, refreshShops, isOwner, t, language, setLanguage } = useAuth();
+  const [languageSaving, setLanguageSaving] = useState(false);
 
   const [name, setName] = useState(currentShop?.name || '');
   const [ownerName, setOwnerName] = useState(currentShop?.owner_name || '');
@@ -59,13 +61,27 @@ export default function SettingsView() {
         }
       });
 
-      setSuccess('Shop details and inventory preferences saved successfully');
+      setSuccess(t('settings.saved'));
       refreshShops();
       setTimeout(() => setSuccess(null), 3000);
     } catch (err) {
       setError(err.message || 'Failed to update settings');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleLanguageChange = async (code) => {
+    if (code === language || languageSaving) return;
+    setLanguageSaving(true);
+    try {
+      await setLanguage(code);
+      setSuccess(t('settings.languageSaved'));
+      setTimeout(() => setSuccess(null), 3000);
+    } catch (err) {
+      setError(err.message || 'Failed to save language preference');
+    } finally {
+      setLanguageSaving(false);
     }
   };
 
@@ -100,11 +116,9 @@ export default function SettingsView() {
           <span className="p-2 bg-slate-100 text-slate-700 rounded-xl">
             <Settings className="w-5 h-5" />
           </span>
-          Shop Details & Inventory Preferences
+          {t('settings.title')}
         </h2>
-        <p className="text-xs text-slate-500 mt-1">
-          Customize your business information, expiry threshold rules, and download full shop backups
-        </p>
+        <p className="text-xs text-slate-500 mt-1">{t('settings.subtitle')}</p>
       </div>
 
       {success && (
@@ -126,12 +140,12 @@ export default function SettingsView() {
         <form onSubmit={handleSaveSettings} className="space-y-6">
           
           <div className="text-xs font-bold uppercase tracking-wider text-slate-400 border-b border-slate-100 pb-2">
-            1. Shop Profile
+            {t('settings.profile')}
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Shop Name *</label>
+              <label className="block text-xs font-bold text-slate-700 mb-1">{t('settings.shopName')} *</label>
               <input
                 type="text"
                 required
@@ -142,7 +156,7 @@ export default function SettingsView() {
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Owner Name</label>
+              <label className="block text-xs font-bold text-slate-700 mb-1">{t('settings.ownerName')}</label>
               <input
                 type="text"
                 value={ownerName}
@@ -154,7 +168,7 @@ export default function SettingsView() {
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Base Currency</label>
+              <label className="block text-xs font-bold text-slate-700 mb-1">{t('settings.currency')}</label>
               <select
                 value={currency}
                 onChange={(e) => setCurrency(e.target.value)}
@@ -169,7 +183,7 @@ export default function SettingsView() {
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Number of Branches</label>
+              <label className="block text-xs font-bold text-slate-700 mb-1">{t('settings.branches')}</label>
               <input
                 type="number"
                 min="1"
@@ -181,7 +195,7 @@ export default function SettingsView() {
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">Physical Address</label>
+            <label className="block text-xs font-bold text-slate-700 mb-1">{t('settings.address')}</label>
             <input
               type="text"
               value={address}
@@ -192,12 +206,12 @@ export default function SettingsView() {
 
           {/* Section 2: Inventory Rules */}
           <div className="text-xs font-bold uppercase tracking-wider text-slate-400 border-b border-slate-100 pb-2 pt-4">
-            2. Inventory Rules & Expiry Parameters
+            {t('settings.rules')}
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Near-Expiry Warning (Days)</label>
+              <label className="block text-xs font-bold text-slate-700 mb-1">{t('settings.warnDays')}</label>
               <input
                 type="number"
                 min="1"
@@ -209,7 +223,7 @@ export default function SettingsView() {
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Default Low Stock Threshold</label>
+              <label className="block text-xs font-bold text-slate-700 mb-1">{t('settings.lowStockDefault')}</label>
               <input
                 type="number"
                 min="1"
@@ -220,14 +234,14 @@ export default function SettingsView() {
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Picking Recommendation</label>
+              <label className="block text-xs font-bold text-slate-700 mb-1">{t('settings.picking')}</label>
               <select
                 value={pickingStrategy}
                 onChange={(e) => setPickingStrategy(e.target.value)}
                 className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold"
               >
-                <option value="FEFO">First Expired First Out (FEFO)</option>
-                <option value="FIFO">First In First Out (FIFO)</option>
+                <option value="FEFO">{t('settings.fefo')}</option>
+                <option value="FIFO">{t('settings.fifo')}</option>
               </select>
             </div>
           </div>
@@ -239,7 +253,7 @@ export default function SettingsView() {
                 disabled={loading}
                 className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-md transition"
               >
-                {loading ? 'Saving...' : 'Save Settings'}
+                {loading ? t('settings.saving') : t('settings.save')}
               </button>
             </div>
           )}
@@ -247,22 +261,47 @@ export default function SettingsView() {
         </form>
       </div>
 
+      {/* Language & Regional Preferences */}
+      <div className="bg-white rounded-3xl border border-slate-200 p-8 shadow-xs space-y-4">
+        <div className="flex items-center gap-2">
+          <Languages className="w-5 h-5 text-violet-600" />
+          <h3 className="font-bold text-slate-900 text-base">{t('settings.languageTitle')}</h3>
+        </div>
+        <p className="text-xs text-slate-500">{t('settings.languageDesc')}</p>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          {SUPPORTED_LANGUAGES.map((lang) => (
+            <button
+              key={lang.code}
+              type="button"
+              onClick={() => handleLanguageChange(lang.code)}
+              disabled={languageSaving}
+              className={`px-3 py-3 rounded-2xl border text-left transition disabled:opacity-60 ${
+                language === lang.code
+                  ? 'border-emerald-500 bg-emerald-50 text-emerald-800 shadow-xs'
+                  : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-white'
+              }`}
+            >
+              <div className="text-sm font-bold">{lang.native}</div>
+              <div className="text-[10px] text-slate-400 font-medium">{lang.label}</div>
+            </button>
+          ))}
+        </div>
+      </div>
+
       {/* Backup and Data Export */}
       <div className="bg-white rounded-3xl border border-slate-200 p-8 shadow-xs space-y-4">
         <div className="flex items-center gap-2">
           <HardDriveDownload className="w-5 h-5 text-blue-600" />
-          <h3 className="font-bold text-slate-900 text-base">Full Shop Backup & Data Management</h3>
+          <h3 className="font-bold text-slate-900 text-base">{t('settings.backupTitle')}</h3>
         </div>
-        <p className="text-xs text-slate-500">
-          Export your entire shop data including products, categories, batches, locations, transactions, and price history in standardized JSON format.
-        </p>
+        <p className="text-xs text-slate-500">{t('settings.backupDesc')}</p>
 
         <button
           onClick={handleDownloadBackup}
           className="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold shadow-xs transition inline-flex items-center gap-2"
         >
           <HardDriveDownload className="w-4 h-4 text-emerald-400" />
-          <span>Export Full Shop Backup (.JSON)</span>
+          <span>{t('settings.exportBackup')}</span>
         </button>
       </div>
 

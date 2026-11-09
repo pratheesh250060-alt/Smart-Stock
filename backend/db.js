@@ -212,6 +212,57 @@ export function initDatabase() {
     CREATE INDEX IF NOT EXISTS idx_transactions_shop ON stock_transactions(shop_id);
     CREATE INDEX IF NOT EXISTS idx_alerts_shop ON alerts(shop_id);
   `);
+
+  runMigrations(db);
+}
+
+/**
+ * Adds columns/indexes introduced by newer releases without destroying data.
+ * SQLite does not support "ADD COLUMN IF NOT EXISTS", so columns are inspected first.
+ */
+function runMigrations(database) {
+  const addColumn = (table, column, definition) => {
+    const columns = database.prepare(`PRAGMA table_info(${table})`).all();
+    if (!columns.some((c) => c.name === column)) {
+      database.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+    }
+  };
+
+  // Staff identity, account status, session revocation, language preference
+  addColumn('users', 'staff_id', 'TEXT');
+  addColumn('users', 'is_active', 'INTEGER DEFAULT 1');
+  addColumn('users', 'token_version', 'INTEGER DEFAULT 0');
+  addColumn('users', 'language', "TEXT DEFAULT 'en'");
+
+  // Staff assignment to a specific store location + lifecycle tracking
+  addColumn('shop_users', 'location_id', 'INTEGER');
+  addColumn('shop_users', 'updated_at', 'DATETIME');
+
+  // Product archival metadata (archived products keep their transaction history)
+  addColumn('products', 'archived_at', 'DATETIME');
+
+  database.exec(`
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_users_staff_id
+      ON users(staff_id) WHERE staff_id IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
+    CREATE INDEX IF NOT EXISTS idx_products_shop_barcode ON products(shop_id, barcode);
+    CREATE INDEX IF NOT EXISTS idx_products_shop_sku ON products(shop_id, sku);
+    CREATE INDEX IF NOT EXISTS idx_shop_users_shop ON shop_users(shop_id, is_active);
+  `);
+
+  // Backfill staff IDs for any existing non-owner accounts that lack one.
+  const missing = database.prepare(
+    "SELECT id FROM users WHERE (role IS NULL OR role <> 'OWNER') AND (staff_id IS NULL OR staff_id = '')"
+  ).all();
+  if (missing.length > 0) {
+    const next = database.prepare("SELECT COALESCE(MAX(CAST(SUBSTR(staff_id, 5) AS INTEGER)), 1000) AS n FROM users WHERE staff_id LIKE 'STF-%'").get().n;
+    let counter = next;
+    const update = database.prepare('UPDATE users SET staff_id = ? WHERE id = ?');
+    for (const row of missing) {
+      counter += 1;
+      update.run(`STF-${counter}`, row.id);
+    }
+  }
 }
 
 export default db;

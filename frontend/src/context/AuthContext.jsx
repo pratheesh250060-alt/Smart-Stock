@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { apiRequest } from '../api';
+import { translate } from '../i18n';
 
 const AuthContext = createContext();
 
@@ -11,6 +12,25 @@ export function AuthProvider({ children }) {
   const [currentShop, setCurrentShop] = useState(null);
   const [loading, setLoading] = useState(true);
   const [unreadAlertsCount, setUnreadAlertsCount] = useState(0);
+  const [language, setLanguageState] = useState(localStorage.getItem('smartstock_language') || 'en');
+
+  const t = (key, params) => translate(language, key, params || {});
+
+  const setLanguage = async (lang) => {
+    setLanguageState(lang);
+    localStorage.setItem('smartstock_language', lang);
+    if (localStorage.getItem('smartstock_token')) {
+      try {
+        await apiRequest('/auth/language', 'PUT', { language: lang });
+      } catch (e) {
+        // Language still applies locally; the preference will sync on the next request.
+      }
+    }
+  };
+
+  useEffect(() => {
+    document.documentElement.lang = language;
+  }, [language]);
 
   // Fetch current user and shops
   const fetchCurrentUser = async () => {
@@ -25,6 +45,12 @@ export function AuthProvider({ children }) {
       setUser(data.user);
       setOwnedShops(data.ownedShops || []);
       setStaffShops(data.staffShops || []);
+
+      // Honour an explicit local choice; otherwise restore the saved account preference.
+      const localLanguage = localStorage.getItem('smartstock_language');
+      if (!localLanguage && data.user?.language) {
+        setLanguageState(data.user.language);
+      }
 
       const all = [...(data.ownedShops || []), ...(data.staffShops || [])];
       
@@ -145,7 +171,10 @@ export function AuthProvider({ children }) {
       switchShop,
       refreshShops: fetchCurrentUser,
       unreadAlertsCount,
-      refreshAlerts: fetchAlertsCount
+      refreshAlerts: fetchAlertsCount,
+      language,
+      setLanguage,
+      t
     }}>
       {children}
     </AuthContext.Provider>

@@ -7,6 +7,32 @@
     @apply bg-slate-50 text-slate-800 antialiased font-sans;
     margin: 0;
     padding: 0;
+    overflow-wrap: break-word;
+  }
+
+  /* Unicode-compatible Indic fonts to prevent clipping and tofu glyphs */
+  html[lang="ta"] body,
+  html[lang="ta"] button,
+  html[lang="ta"] input,
+  html[lang="ta"] select,
+  html[lang="ta"] textarea {
+    font-family: 'Noto Sans Tamil', 'Plus Jakarta Sans', 'Latha', sans-serif;
+  }
+
+  html[lang="hi"] body,
+  html[lang="hi"] button,
+  html[lang="hi"] input,
+  html[lang="hi"] select,
+  html[lang="hi"] textarea {
+    font-family: 'Noto Sans Devanagari', 'Plus Jakarta Sans', 'Nirmala UI', sans-serif;
+  }
+
+  html[lang="te"] body,
+  html[lang="te"] button,
+  html[lang="te"] input,
+  html[lang="te"] select,
+  html[lang="te"] textarea {
+    font-family: 'Noto Sans Telugu', 'Plus Jakarta Sans', 'Gautami', sans-serif;
   }
 }
 

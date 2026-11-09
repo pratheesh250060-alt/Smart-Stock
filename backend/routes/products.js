@@ -4,6 +4,39 @@ import { authenticateToken, requireShopAccess } from '../middleware/auth.js';
 
 const router = express.Router();
 
+function parseProduct(product) {
+  return {
+    ...product,
+    shop_specific_fields: JSON.parse(product.shop_specific_fields || '{}')
+  };
+}
+
+function nextProductCode(shopId) {
+  const row = db.prepare(`
+    SELECT COALESCE(MAX(CAST(SUBSTR(product_code, 5) AS INTEGER)), 1000) AS n
+    FROM products WHERE shop_id = ? AND product_code LIKE 'PRD-%'
+  `).get(shopId);
+  return `PRD-${Number(row.n) + 1}`;
+}
+
+function duplicateProductField(shopId, field, value, excludeId = null) {
+  if (value === undefined || value === null || value === '') return null;
+  const query = `SELECT id, name FROM products WHERE shop_id = ? AND ${field} = ?` +
+    (excludeId ? ' AND id <> ?' : '');
+  const params = excludeId ? [shopId, value, excludeId] : [shopId, value];
+  return db.prepare(query).get(...params) || null;
+}
+
+function validateCategory(shopId, categoryId) {
+  if (!categoryId) return true;
+  return !!db.prepare('SELECT id FROM categories WHERE id = ? AND shop_id = ?').get(categoryId, shopId);
+}
+
+function validateLocation(shopId, locationId) {
+  if (!locationId) return true;
+  return !!db.prepare('SELECT id FROM locations WHERE id = ? AND shop_id = ?').get(locationId, shopId);
+}
+
 // List Products with search, category filter, low-stock filter
 router.get('/', authenticateToken, requireShopAccess('view_inventory'), (req, res) => {
   try {
@@ -11,7 +44,7 @@ router.get('/', authenticateToken, requireShopAccess('view_inventory'), (req, re
     const { categoryId, lowStockOnly, search } = req.query;
 
     let query = `
-      SELECT p.*, 
+      SELECT p.*,
         c.name as category_name,
         l.name as default_location_name,
         l.code as default_location_code,
@@ -44,15 +77,8 @@ router.get('/', authenticateToken, requireShopAccess('view_inventory'), (req, re
 
     query += ` ORDER BY p.name ASC`;
 
-    const products = db.prepare(query).all(...params);
-
-    // Parse shop_specific_fields JSON
-    const parsedProducts = products.map(p => ({
-      ...p,
-      shop_specific_fields: JSON.parse(p.shop_specific_fields || '{}')
-    }));
-
-    res.json({ products: parsedProducts });
+    const products = db.prepare(query).all(...params).map(parseProduct);
+    res.json({ products });
   } catch (err) {
     console.error('List products error:', err);
     res.status(500).json({ error: 'Failed to fetch products' });
@@ -66,7 +92,7 @@ router.get('/lookup/:code', authenticateToken, requireShopAccess('view_inventory
     const code = req.params.code.trim();
 
     const product = db.prepare(`
-      SELECT p.*, 
+      SELECT p.*,
         c.name as category_name,
         l.name as default_location_name,
         l.code as default_location_code,
@@ -84,7 +110,6 @@ router.get('/lookup/:code', authenticateToken, requireShopAccess('view_inventory
       return res.status(404).json({ error: 'Product not found for scanned code' });
     }
 
-    // Fetch batches for this product
     const batches = db.prepare(`
       SELECT b.*, l.name as location_name
       FROM batches b
@@ -94,10 +119,7 @@ router.get('/lookup/:code', authenticateToken, requireShopAccess('view_inventory
     `).all(product.id);
 
     res.json({
-      product: {
-        ...product,
-        shop_specific_fields: JSON.parse(product.shop_specific_fields || '{}')
-      },
+      product: parseProduct(product),
       batches
     });
   } catch (err) {
@@ -113,7 +135,7 @@ router.get('/:id', authenticateToken, requireShopAccess('view_inventory'), (req,
     const productId = req.params.id;
 
     const product = db.prepare(`
-      SELECT p.*, 
+      SELECT p.*,
         c.name as category_name,
         l.name as default_location_name,
         l.code as default_location_code,
@@ -130,7 +152,6 @@ router.get('/:id', authenticateToken, requireShopAccess('view_inventory'), (req,
       return res.status(404).json({ error: 'Product not found' });
     }
 
-    // Batches
     const batches = db.prepare(`
       SELECT b.*, l.name as location_name, l.code as location_code
       FROM batches b
@@ -139,7 +160,6 @@ router.get('/:id', authenticateToken, requireShopAccess('view_inventory'), (req,
       ORDER BY b.expiry_date ASC, b.created_at DESC
     `).all(productId);
 
-    // Location inventory breakdown
     const locationStock = db.prepare(`
       SELECT i.quantity, l.id as location_id, l.name as location_name, l.code as location_code, s.name as section_name
       FROM inventory_levels i
@@ -148,7 +168,6 @@ router.get('/:id', authenticateToken, requireShopAccess('view_inventory'), (req,
       WHERE i.product_id = ? AND i.quantity > 0
     `).all(productId);
 
-    // Price History
     const priceHistory = db.prepare(`
       SELECT ph.*, u.full_name as changed_by_name
       FROM price_history ph
@@ -158,10 +177,7 @@ router.get('/:id', authenticateToken, requireShopAccess('view_inventory'), (req,
     `).all(productId);
 
     res.json({
-      product: {
-        ...product,
-        shop_specific_fields: JSON.parse(product.shop_specific_fields || '{}')
-      },
+      product: parseProduct(product),
       batches,
       locationStock,
       priceHistory
@@ -172,7 +188,7 @@ router.get('/:id', authenticateToken, requireShopAccess('view_inventory'), (req,
   }
 });
 
-// Step 7: Add Product (Sets initial stock to 0 as required!)
+// Step 7: Add Product (Sets initial stock to 0 as required)
 router.post('/', authenticateToken, requireShopAccess('add_products'), (req, res) => {
   try {
     const shopId = req.shop.id;
@@ -195,11 +211,36 @@ router.post('/', authenticateToken, requireShopAccess('add_products'), (req, res
       return res.status(400).json({ error: 'Product name is required' });
     }
 
-    // Generate unique product code e.g. PRD-1025
-    const countRow = db.prepare('SELECT COUNT(*) as count FROM products WHERE shop_id = ?').get(shopId);
-    const productCode = `PRD-${1000 + countRow.count + 1}`;
+    if (Number(purchasePrice) < 0 || Number(sellingPrice) < 0 || Number(minStockLevel) < 0) {
+      return res.status(400).json({ error: 'Prices and minimum stock level cannot be negative' });
+    }
 
-    const autoSku = sku ? sku.trim().toUpperCase() : `${productCode}-${(name.substring(0, 3)).toUpperCase()}`;
+    if (!validateCategory(shopId, categoryId)) {
+      return res.status(400).json({ error: 'Selected category does not belong to this shop' });
+    }
+
+    if (!validateLocation(shopId, defaultLocationId)) {
+      return res.status(400).json({ error: 'Selected storage location does not belong to this shop' });
+    }
+
+    const cleanBarcode = barcode ? String(barcode).trim() : null;
+    const cleanSku = sku ? String(sku).trim().toUpperCase() : null;
+
+    if (cleanBarcode) {
+      const existing = duplicateProductField(shopId, 'barcode', cleanBarcode);
+      if (existing) {
+        return res.status(409).json({ error: `Barcode ${cleanBarcode} is already used by "${existing.name}"` });
+      }
+    }
+    if (cleanSku) {
+      const existing = duplicateProductField(shopId, 'sku', cleanSku);
+      if (existing) {
+        return res.status(409).json({ error: `SKU ${cleanSku} is already used by "${existing.name}"` });
+      }
+    }
+
+    const productCode = nextProductCode(shopId);
+    const autoSku = cleanSku || `${productCode}-${name.substring(0, 3).toUpperCase()}`;
 
     const result = db.prepare(`
       INSERT INTO products (
@@ -215,18 +256,17 @@ router.post('/', authenticateToken, requireShopAccess('add_products'), (req, res
       brand || null,
       variant || null,
       autoSku,
-      barcode || null,
+      cleanBarcode,
       Number(purchasePrice) || 0,
       Number(sellingPrice) || 0,
-      Number(minStockLevel) || 5,
+      Number(minStockLevel) || 0,
       defaultLocationId || null,
       imageUrl || null,
-      JSON.stringify(shopSpecificFields)
+      JSON.stringify(shopSpecificFields || {})
     );
 
     const productId = result.lastInsertRowid;
 
-    // Record initial price history
     if (Number(purchasePrice) > 0) {
       db.prepare(`
         INSERT INTO price_history (shop_id, product_id, price_type, old_price, new_price, reason, changed_by)
@@ -241,16 +281,12 @@ router.post('/', authenticateToken, requireShopAccess('add_products'), (req, res
       `).run(shopId, productId, Number(sellingPrice), req.user.id);
     }
 
-    // NOTE: Strictly per Step 7: Initial stock is 0! No inventory_levels or stock transaction created here.
-
+    // Per Step 7: initial stock is 0. Stock is received through Stock In.
     const newProduct = db.prepare('SELECT * FROM products WHERE id = ?').get(productId);
 
     res.status(201).json({
       message: 'Product created successfully with 0 stock. Initial stock must be received via Stock In.',
-      product: {
-        ...newProduct,
-        shop_specific_fields: JSON.parse(newProduct.shop_specific_fields || '{}')
-      }
+      product: parseProduct(newProduct)
     });
   } catch (err) {
     console.error('Create product error:', err);
@@ -258,7 +294,7 @@ router.post('/', authenticateToken, requireShopAccess('add_products'), (req, res
   }
 });
 
-// Update Product
+// Update Product (master fields, prices, stock quantity and batch expiry)
 router.put('/:id', authenticateToken, requireShopAccess('add_products'), (req, res) => {
   try {
     const productId = req.params.id;
@@ -270,72 +306,233 @@ router.put('/:id', authenticateToken, requireShopAccess('add_products'), (req, r
       variant,
       sku,
       barcode,
+      purchasePrice,
+      sellingPrice,
       minStockLevel,
       defaultLocationId,
       imageUrl,
-      shopSpecificFields
+      shopSpecificFields,
+      quantity,
+      expiryDate
     } = req.body;
 
-    const current = db.prepare('SELECT * FROM products WHERE id = ? AND shop_id = ?').get(productId, shopId);
+    const current = db.prepare('SELECT * FROM products WHERE id = ? AND shop_id = ? AND is_active = 1').get(productId, shopId);
     if (!current) {
       return res.status(404).json({ error: 'Product not found' });
     }
 
-    db.prepare(`
-      UPDATE products
-      SET name = COALESCE(?, name),
-          brand = COALESCE(?, brand),
-          category_id = ?,
-          variant = COALESCE(?, variant),
-          sku = COALESCE(?, sku),
-          barcode = COALESCE(?, barcode),
-          min_stock_level = COALESCE(?, min_stock_level),
-          default_location_id = ?,
-          image_url = COALESCE(?, image_url),
-          shop_specific_fields = COALESCE(?, shop_specific_fields),
-          updated_at = CURRENT_TIMESTAMP
-      WHERE id = ? AND shop_id = ?
-    `).run(
-      name ? name.trim() : null,
-      brand !== undefined ? brand : null,
-      categoryId !== undefined ? categoryId : current.category_id,
-      variant !== undefined ? variant : null,
-      sku !== undefined ? sku.trim().toUpperCase() : null,
-      barcode !== undefined ? barcode.trim() : null,
-      minStockLevel !== undefined ? Number(minStockLevel) : null,
-      defaultLocationId !== undefined ? defaultLocationId : current.default_location_id,
-      imageUrl !== undefined ? imageUrl : null,
-      shopSpecificFields ? JSON.stringify(shopSpecificFields) : null,
-      productId,
-      shopId
-    );
+    if (name !== undefined && (!name || !String(name).trim())) {
+      return res.status(400).json({ error: 'Product name cannot be empty' });
+    }
+
+    if ((purchasePrice !== undefined && Number(purchasePrice) < 0) ||
+        (sellingPrice !== undefined && Number(sellingPrice) < 0) ||
+        (minStockLevel !== undefined && Number(minStockLevel) < 0)) {
+      return res.status(400).json({ error: 'Prices and minimum stock level cannot be negative' });
+    }
+
+    if (categoryId !== undefined && categoryId !== null && categoryId !== '' && !validateCategory(shopId, categoryId)) {
+      return res.status(400).json({ error: 'Selected category does not belong to this shop' });
+    }
+
+    if (defaultLocationId !== undefined && defaultLocationId !== null && defaultLocationId !== '' &&
+        !validateLocation(shopId, defaultLocationId)) {
+      return res.status(400).json({ error: 'Selected storage location does not belong to this shop' });
+    }
+
+    const cleanBarcode = barcode !== undefined
+      ? (barcode ? String(barcode).trim() : null)
+      : current.barcode;
+    const cleanSku = sku !== undefined
+      ? (sku ? String(sku).trim().toUpperCase() : null)
+      : current.sku;
+
+    if (cleanBarcode) {
+      const existing = duplicateProductField(shopId, 'barcode', cleanBarcode, productId);
+      if (existing) {
+        return res.status(409).json({ error: `Barcode ${cleanBarcode} is already used by "${existing.name}"` });
+      }
+    }
+    if (cleanSku) {
+      const existing = duplicateProductField(shopId, 'sku', cleanSku, productId);
+      if (existing) {
+        return res.status(409).json({ error: `SKU ${cleanSku} is already used by "${existing.name}"` });
+      }
+    }
+
+    const nextPurchasePrice = purchasePrice !== undefined ? Number(purchasePrice) : current.purchase_price;
+    const nextSellingPrice = sellingPrice !== undefined ? Number(sellingPrice) : current.selling_price;
+    const nextLocationId = defaultLocationId !== undefined
+      ? (defaultLocationId || null)
+      : current.default_location_id;
+
+    const transaction = db.transaction(() => {
+      db.prepare(`
+        UPDATE products
+        SET name = ?,
+            brand = ?,
+            category_id = ?,
+            variant = ?,
+            sku = ?,
+            barcode = ?,
+            purchase_price = ?,
+            selling_price = ?,
+            min_stock_level = ?,
+            default_location_id = ?,
+            image_url = ?,
+            shop_specific_fields = ?,
+            updated_at = CURRENT_TIMESTAMP
+        WHERE id = ? AND shop_id = ?
+      `).run(
+        name !== undefined ? String(name).trim() : current.name,
+        brand !== undefined ? (brand || null) : current.brand,
+        categoryId !== undefined ? (categoryId || null) : current.category_id,
+        variant !== undefined ? (variant || null) : current.variant,
+        cleanSku,
+        cleanBarcode,
+        nextPurchasePrice,
+        nextSellingPrice,
+        minStockLevel !== undefined ? Number(minStockLevel) : current.min_stock_level,
+        nextLocationId,
+        imageUrl !== undefined ? (imageUrl || null) : current.image_url,
+        shopSpecificFields !== undefined ? JSON.stringify(shopSpecificFields || {}) : current.shop_specific_fields,
+        productId,
+        shopId
+      );
+
+      if (nextPurchasePrice !== current.purchase_price) {
+        db.prepare(`
+          INSERT INTO price_history (shop_id, product_id, price_type, old_price, new_price, reason, changed_by)
+          VALUES (?, ?, 'PURCHASE', ?, ?, 'Purchase price updated from product edit', ?)
+        `).run(shopId, productId, current.purchase_price, nextPurchasePrice, req.user.id);
+      }
+
+      if (nextSellingPrice !== current.selling_price) {
+        db.prepare(`
+          INSERT INTO price_history (shop_id, product_id, price_type, old_price, new_price, reason, changed_by)
+          VALUES (?, ?, 'SELLING', ?, ?, 'Selling price updated from product edit', ?)
+        `).run(shopId, productId, current.selling_price, nextSellingPrice, req.user.id);
+      }
+
+      // Optional quantity reconciliation for the product's default location.
+      if (quantity !== undefined && quantity !== null && quantity !== '') {
+        const newQty = Number(quantity);
+        if (!Number.isFinite(newQty) || newQty < 0) {
+          throw Object.assign(new Error('Quantity must be a non-negative number'), { status: 400 });
+        }
+        if (!nextLocationId) {
+          throw Object.assign(new Error('Select a default storage location before editing stock quantity'), { status: 400 });
+        }
+        const inv = db.prepare(`
+          SELECT quantity FROM inventory_levels
+          WHERE shop_id = ? AND product_id = ? AND location_id = ?
+        `).get(shopId, productId, nextLocationId);
+        const oldQty = inv ? inv.quantity : 0;
+        const delta = newQty - oldQty;
+
+        if (delta !== 0) {
+          db.prepare(`
+            INSERT INTO inventory_levels (shop_id, product_id, location_id, quantity)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(shop_id, product_id, location_id) DO UPDATE SET
+              quantity = excluded.quantity,
+              updated_at = CURRENT_TIMESTAMP
+          `).run(shopId, productId, nextLocationId, newQty);
+
+          db.prepare(`
+            INSERT INTO stock_transactions (
+              shop_id, transaction_type, product_id, from_location_id, to_location_id,
+              quantity, unit_price, total_value, reference_no, reason, user_id
+            ) VALUES (?, 'ADJUSTMENT', ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          `).run(
+            shopId,
+            productId,
+            delta < 0 ? nextLocationId : null,
+            delta > 0 ? nextLocationId : null,
+            Math.abs(delta),
+            current.purchase_price,
+            Math.abs(delta) * current.purchase_price,
+            `ADJ-${Date.now().toString().slice(-6)}`,
+            `Quantity reconciled from product edit (${oldQty} -> ${newQty})`,
+            req.user.id
+          );
+        }
+      }
+
+      // Optional batch expiry correction. Applies to active batches with remaining stock.
+      if (expiryDate !== undefined) {
+        db.prepare(`
+          UPDATE batches SET expiry_date = ?
+          WHERE shop_id = ? AND product_id = ? AND current_quantity > 0 AND status <> 'ARCHIVED'
+        `).run(expiryDate ? String(expiryDate) : null, shopId, productId);
+      }
+    });
+
+    transaction();
 
     const updated = db.prepare('SELECT * FROM products WHERE id = ?').get(productId);
-
     res.json({
       message: 'Product updated successfully',
-      product: {
-        ...updated,
-        shop_specific_fields: JSON.parse(updated.shop_specific_fields || '{}')
-      }
+      product: parseProduct(updated)
     });
   } catch (err) {
     console.error('Update product error:', err);
+    if (err.status) {
+      return res.status(err.status).json({ error: err.message });
+    }
     res.status(500).json({ error: 'Failed to update product' });
   }
 });
 
-// Deactivate Product
+// Delete Product
+// - Products without transaction history are permanently deleted.
+// - Products with history are archived so reports and audits remain accurate.
 router.delete('/:id', authenticateToken, requireShopAccess('add_products'), (req, res) => {
   try {
     const productId = req.params.id;
     const shopId = req.shop.id;
 
-    db.prepare('UPDATE products SET is_active = 0 WHERE id = ? AND shop_id = ?').run(productId, shopId);
-    res.json({ message: 'Product deactivated successfully' });
+    const product = db.prepare('SELECT * FROM products WHERE id = ? AND shop_id = ? AND is_active = 1').get(productId, shopId);
+    if (!product) {
+      return res.status(404).json({ error: 'Product not found' });
+    }
+
+    const txCount = db.prepare(
+      'SELECT COUNT(*) AS count FROM stock_transactions WHERE product_id = ? AND shop_id = ?'
+    ).get(productId, shopId).count;
+
+    if (txCount === 0) {
+      db.prepare('DELETE FROM products WHERE id = ? AND shop_id = ?').run(productId, shopId);
+      return res.json({
+        message: `"${product.name}" was permanently deleted`,
+        mode: 'DELETED'
+      });
+    }
+
+    const transaction = db.transaction(() => {
+      db.prepare(`
+        UPDATE products SET is_active = 0, archived_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+        WHERE id = ? AND shop_id = ?
+      `).run(productId, shopId);
+
+      // Remove remaining stock from active inventory surfaces but keep history rows.
+      db.prepare(`
+        UPDATE batches SET current_quantity = 0, status = 'ARCHIVED'
+        WHERE product_id = ? AND shop_id = ?
+      `).run(productId, shopId);
+
+      db.prepare('DELETE FROM inventory_levels WHERE product_id = ? AND shop_id = ?').run(productId, shopId);
+      db.prepare('DELETE FROM alerts WHERE product_id = ? AND shop_id = ?').run(productId, shopId);
+    });
+    transaction();
+
+    res.json({
+      message: `"${product.name}" was archived. Existing transaction history has been preserved for auditing.`,
+      mode: 'ARCHIVED'
+    });
   } catch (err) {
     console.error('Delete product error:', err);
-    res.status(500).json({ error: 'Failed to deactivate product' });
+    res.status(500).json({ error: 'Failed to delete product' });
   }
 });
 
