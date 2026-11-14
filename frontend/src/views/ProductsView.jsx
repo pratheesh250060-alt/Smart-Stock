@@ -95,13 +95,15 @@ export default function ProductsView({ onNavigate, onTriggerStockIn, onTriggerSt
         </div>
 
         {can('add_products') && (
-          <button
-            onClick={() => setIsAddModalOpen(true)}
-            className="flex items-center gap-2 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-md shadow-emerald-600/20 transition active:scale-95"
-          >
-            <Plus className="w-4 h-4" />
-            <span>{t('products.add')}</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={() => setIsAddModalOpen(true)}
+              className="flex items-center gap-2 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-md shadow-emerald-600/20 transition active:scale-95"
+            >
+              <Plus className="w-4 h-4" />
+              <span>{t('products.add')}</span>
+            </button>
+          </div>
         )}
       </div>
 
@@ -195,7 +197,7 @@ export default function ProductsView({ onNavigate, onTriggerStockIn, onTriggerSt
                   const isLowStock = p.current_stock <= p.min_stock_level;
                   return (
                     <tr key={p.id} className="hover:bg-slate-50/70 transition">
-                      
+
                       {/* Product Name & Brand */}
                       <td className="py-3.5 px-5">
                         <div className="font-bold text-slate-900 text-xs">{p.name}</div>

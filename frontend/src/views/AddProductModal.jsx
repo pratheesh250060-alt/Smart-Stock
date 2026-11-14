@@ -25,6 +25,7 @@ export default function AddProductModal({ isOpen, onClose, onProductCreated }) {
   const [purchasePrice, setPurchasePrice] = useState('');
   const [sellingPrice, setSellingPrice] = useState('');
   const [minStockLevel, setMinStockLevel] = useState('5');
+  const [gstRate, setGstRate] = useState('0');
   const [defaultLocationId, setDefaultLocationId] = useState('');
 
   // Dynamic Shop-Specific Fields (Step 7)
@@ -107,6 +108,7 @@ export default function AddProductModal({ isOpen, onClose, onProductCreated }) {
         purchasePrice: Number(purchasePrice) || 0,
         sellingPrice: Number(sellingPrice) || 0,
         minStockLevel: Number(minStockLevel) || 5,
+        gstRate: Number(gstRate) || 0,
         defaultLocationId: defaultLocationId ? Number(defaultLocationId) : null,
         shopSpecificFields: shopSpecific
       });
@@ -273,7 +275,7 @@ export default function AddProductModal({ isOpen, onClose, onProductCreated }) {
             </div>
 
             {/* Row 4: Pricing & Min Stock */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 p-4 bg-slate-50/70 rounded-2xl border border-slate-100">
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 p-4 bg-slate-50/70 rounded-2xl border border-slate-100">
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1 uppercase tracking-wider">
                   Purchase Price (₹)
@@ -314,6 +316,21 @@ export default function AddProductModal({ isOpen, onClose, onProductCreated }) {
                   min="0"
                   value={minStockLevel}
                   onChange={(e) => setMinStockLevel(e.target.value)}
+                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1 uppercase tracking-wider">
+                  GST %
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  max="100"
+                  value={gstRate}
+                  onChange={(e) => setGstRate(e.target.value)}
                   className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 />
               </div>

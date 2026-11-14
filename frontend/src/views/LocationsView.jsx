@@ -15,12 +15,15 @@ export default function LocationsView({ onNavigateToAiShelf }) {
   const [allLocations, setAllLocations] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [notice, setNotice] = useState(null);
 
   // Modals
   const [isSectionModalOpen, setIsSectionModalOpen] = useState(false);
   const [isLocationModalOpen, setIsLocationModalOpen] = useState(false);
   const [selectedLocationForQr, setSelectedLocationForQr] = useState(null);
   const [selectedLocationForDetails, setSelectedLocationForDetails] = useState(null);
+  const [deleting, setDeleting] = useState(null); // { type: 'section' | 'location', ...record }
+  const [deleteLoading, setDeleteLoading] = useState(false);
 
   // Form states
   const [sectionName, setSectionName] = useState('');
@@ -99,6 +102,27 @@ export default function LocationsView({ onNavigateToAiShelf }) {
     }
   };
 
+  const handleDelete = async () => {
+    if (!deleting) return;
+    setDeleteLoading(true);
+    setError(null);
+    try {
+      const endpoint = deleting.type === 'section'
+        ? `/locations/sections/${deleting.id}`
+        : `/locations/${deleting.id}`;
+      const result = await apiRequest(endpoint, 'DELETE');
+      setError(null);
+      setNotice({ type: 'success', message: result.message || 'Deleted successfully' });
+      setDeleting(null);
+      fetchLayout();
+    } catch (err) {
+      setNotice({ type: 'error', message: err.message || 'Failed to delete' });
+      setDeleting(null);
+    } finally {
+      setDeleteLoading(false);
+    }
+  };
+
   return (
     <div className="p-8 max-w-7xl mx-auto space-y-6">
       
@@ -147,6 +171,18 @@ export default function LocationsView({ onNavigateToAiShelf }) {
           )}
         </div>
       </div>
+
+      {notice && (
+        <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-2xl border text-xs font-medium bg-emerald-50 border-emerald-200 text-emerald-800">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+            <span>{notice.message}</span>
+          </div>
+          <button onClick={() => setNotice(null)} className="p-1 rounded-lg hover:bg-black/5 transition">
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {error && (
         <div className="p-4 bg-rose-50 border border-rose-200 rounded-2xl text-rose-700 text-xs font-medium flex items-center gap-2">
@@ -201,8 +237,17 @@ export default function LocationsView({ onNavigateToAiShelf }) {
                   </div>
                 </div>
 
-                <div className="text-xs text-slate-500 font-medium">
+                <div className="flex items-center gap-2 text-xs text-slate-500 font-medium">
                   {sec.locations?.length || 0} Storage Shelves
+                  {can('add_locations') && (
+                    <button
+                      onClick={() => setDeleting({ type: 'section', id: sec.id, name: sec.name, extra: `${sec.locations?.length || 0} shelf(s) will become unassigned` })}
+                      className="p-1.5 bg-white border border-slate-200 rounded-lg hover:bg-rose-50 hover:border-rose-200 text-slate-400 hover:text-rose-600 transition"
+                      title="Delete Section"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -228,6 +273,15 @@ export default function LocationsView({ onNavigateToAiShelf }) {
                           </div>
 
                           <div className="flex items-center gap-1">
+                            {can('add_locations') && (
+                              <button
+                                onClick={() => setDeleting({ type: 'location', id: loc.id, name: loc.name, extra: `${loc.code} · ${loc.type}` })}
+                                className="p-1.5 bg-white border border-slate-200 rounded-lg hover:bg-rose-50 hover:border-rose-200 text-slate-400 hover:text-rose-600 transition"
+                                title="Delete Location"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            )}
                             <button
                               onClick={() => setSelectedLocationForQr(loc)}
                               className="p-1.5 bg-white border border-slate-200 rounded-lg hover:bg-slate-100 text-slate-700 transition"
@@ -275,6 +329,46 @@ export default function LocationsView({ onNavigateToAiShelf }) {
 
             </div>
           ))}
+        </div>
+      )}
+
+      {/* Delete Confirmation */}
+      {deleting && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full overflow-hidden border border-slate-100">
+            <div className="p-6 space-y-3">
+              <div className="flex items-center gap-3">
+                <div className="p-2.5 bg-rose-50 text-rose-600 rounded-xl">
+                  <Trash2 className="w-5 h-5" />
+                </div>
+                <h3 className="font-bold text-slate-900 text-base">
+                  {deleting.type === 'section' ? 'Delete Section' : 'Delete Location'}
+                </h3>
+              </div>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                {deleting.type === 'section'
+                  ? `Delete section "${deleting.name}"? Its shelves are preserved and will become unassigned. No stock or history is lost.`
+                  : `Delete location "${deleting.name}"? Locations holding stock cannot be deleted — transfer the stock first.`}
+              </p>
+              {deleting.extra && <div className="text-[11px] text-slate-400 font-mono">{deleting.extra}</div>}
+            </div>
+            <div className="flex items-center justify-end gap-3 px-6 py-4 bg-slate-50 border-t border-slate-100">
+              <button
+                onClick={() => setDeleting(null)}
+                disabled={deleteLoading}
+                className="py-2.5 px-4 rounded-xl border border-slate-300 text-slate-700 font-medium text-xs hover:bg-slate-100 transition disabled:opacity-60"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleDelete}
+                disabled={deleteLoading}
+                className="py-2.5 px-5 rounded-xl bg-rose-600 text-white font-bold text-xs hover:bg-rose-700 shadow-md shadow-rose-600/20 transition active:scale-95 disabled:opacity-60 flex items-center gap-2"
+              >
+                {deleteLoading ? 'Deleting…' : 'Delete'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

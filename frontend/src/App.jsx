@@ -27,6 +27,10 @@ import StaffView from './views/StaffView';
 import SettingsView from './views/SettingsView';
 import ImportInventoryView from './views/ImportInventoryView';
 import QRManagementView from './views/QRManagementView';
+import BillingView from './views/BillingView';
+import BillingHistoryView from './views/BillingHistoryView';
+import CustomersView from './views/CustomersView';
+import BranchesView from './views/BranchesView';
 
 function AppContent() {
   const { user, token, loading, currentShop, allShops } = useAuth();
@@ -217,6 +221,22 @@ function AppContent() {
 
           {activeView === 'QR_MANAGEMENT' && (
             <QRManagementView />
+          )}
+
+          {activeView === 'POS' && (
+            <BillingView />
+          )}
+
+          {activeView === 'BILLING_HISTORY' && (
+            <BillingHistoryView />
+          )}
+
+          {activeView === 'CUSTOMERS' && (
+            <CustomersView />
+          )}
+
+          {activeView === 'BRANCHES' && (
+            <BranchesView />
           )}
         </main>
 

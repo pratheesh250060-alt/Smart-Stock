@@ -3,16 +3,19 @@ import { apiRequest } from '../api';
 import { useAuth } from '../context/AuthContext';
 import {
   Layers, QrCode, AlertTriangle, Clock, CheckCircle2,
-  Calendar, MapPin, DollarSign, Filter
+  Calendar, MapPin, DollarSign, Filter, Trash2, Loader2, X
 } from 'lucide-react';
 import QRModal from '../components/QRModal';
 
 export default function BatchesView() {
-  const { currentShop } = useAuth();
+  const { currentShop, can } = useAuth();
   const [batches, setBatches] = useState([]);
   const [loading, setLoading] = useState(true);
   const [selectedBatchForQr, setSelectedBatchForQr] = useState(null);
   const [statusFilter, setStatusFilter] = useState('');
+  const [deletingBatch, setDeletingBatch] = useState(null);
+  const [deleteLoading, setDeleteLoading] = useState(false);
+  const [notice, setNotice] = useState(null);
 
   const fetchBatches = async () => {
     setLoading(true);
@@ -31,6 +34,22 @@ export default function BatchesView() {
   useEffect(() => {
     fetchBatches();
   }, [currentShop, statusFilter]);
+
+  const handleDeleteBatch = async () => {
+    if (!deletingBatch) return;
+    setDeleteLoading(true);
+    try {
+      const result = await apiRequest(`/batches/${deletingBatch.id}`, 'DELETE');
+      setNotice({ type: 'success', message: result.message });
+      setDeletingBatch(null);
+      fetchBatches();
+    } catch (err) {
+      setNotice({ type: 'error', message: err.message || 'Failed to delete batch' });
+      setDeletingBatch(null);
+    } finally {
+      setDeleteLoading(false);
+    }
+  };
 
   return (
     <div className="p-8 max-w-7xl mx-auto space-y-6">
@@ -81,7 +100,7 @@ export default function BatchesView() {
                   <th className="py-3 px-4 font-bold">Purchase Cost</th>
                   <th className="py-3 px-4 font-bold">Shelf Location</th>
                   <th className="py-3 px-4 font-bold">Expiry Date & Status</th>
-                  <th className="py-3 px-5 font-bold text-right">Batch QR</th>
+                  <th className="py-3 px-5 font-bold text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -158,15 +177,26 @@ export default function BatchesView() {
                         )}
                       </td>
 
-                      {/* Batch QR Action (Step 8C) */}
+                      {/* Batch Actions: QR + Delete */}
                       <td className="py-3.5 px-5 text-right">
-                        <button
-                          onClick={() => setSelectedBatchForQr(b)}
-                          className="p-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg transition"
-                          title="Generate Batch Trace QR"
-                        >
-                          <QrCode className="w-4 h-4 text-purple-600" />
-                        </button>
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            onClick={() => setSelectedBatchForQr(b)}
+                            className="p-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg transition"
+                            title="Generate Batch Trace QR"
+                          >
+                            <QrCode className="w-4 h-4 text-purple-600" />
+                          </button>
+                          {can('stock_in') && (
+                            <button
+                              onClick={() => setDeletingBatch(b)}
+                              className="p-1.5 bg-slate-100 hover:bg-rose-100 text-slate-600 hover:text-rose-700 rounded-lg transition"
+                              title="Delete Batch"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
+                        </div>
                       </td>
 
                     </tr>
@@ -177,6 +207,65 @@ export default function BatchesView() {
           </div>
         )}
       </div>
+
+      {/* Notice */}
+      {notice && (
+        <div className={`flex items-center justify-between gap-3 px-4 py-3 rounded-2xl border text-xs font-medium ${
+          notice.type === 'error'
+            ? 'bg-rose-50 border-rose-200 text-rose-700'
+            : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+        }`}>
+          <div className="flex items-center gap-2">
+            {notice.type === 'error' ? <AlertTriangle className="w-4 h-4" /> : <CheckCircle2 className="w-4 h-4" />}
+            <span>{notice.message}</span>
+          </div>
+          <button onClick={() => setNotice(null)} className="p-1 rounded-lg hover:bg-black/5 transition">
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Delete Confirmation */}
+      {deletingBatch && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full overflow-hidden border border-slate-100">
+            <div className="p-6 space-y-3">
+              <div className="flex items-center gap-3">
+                <div className="p-2.5 bg-rose-50 text-rose-600 rounded-xl">
+                  <Trash2 className="w-5 h-5" />
+                </div>
+                <h3 className="font-bold text-slate-900 text-base">Delete Batch</h3>
+              </div>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                Delete batch <span className="font-bold">{deletingBatch.batch_number}</span> for {deletingBatch.product_name}?
+                {deletingBatch.current_quantity > 0
+                  ? ` This batch still holds ${deletingBatch.current_quantity} units — it cannot be deleted until the stock is removed.`
+                  : ' Batches with transaction history are archived instead of deleted so records stay intact.'}
+              </p>
+              <div className="text-[11px] text-slate-400 font-mono">
+                ID #{deletingBatch.id} · {deletingBatch.sku || deletingBatch.product_code}
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-3 px-6 py-4 bg-slate-50 border-t border-slate-100">
+              <button
+                onClick={() => setDeletingBatch(null)}
+                disabled={deleteLoading}
+                className="py-2.5 px-4 rounded-xl border border-slate-300 text-slate-700 font-medium text-xs hover:bg-slate-100 transition disabled:opacity-60"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleDeleteBatch}
+                disabled={deleteLoading || deletingBatch.current_quantity > 0}
+                className="py-2.5 px-5 rounded-xl bg-rose-600 text-white font-bold text-xs hover:bg-rose-700 shadow-md shadow-rose-600/20 transition active:scale-95 disabled:opacity-60 flex items-center gap-2"
+              >
+                {deleteLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
+                {deleteLoading ? 'Deleting…' : 'Delete'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* QR Code Modal for Batch */}
       {selectedBatchForQr && (

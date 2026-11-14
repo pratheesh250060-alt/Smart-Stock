@@ -13,7 +13,7 @@ export default function EditProductModal({ isOpen, product, onClose, onSaved }) 
 
   const [form, setForm] = useState({
     name: '', brand: '', categoryId: '', variant: '', sku: '', barcode: '',
-    purchasePrice: '0', sellingPrice: '0', minStockLevel: '0',
+    purchasePrice: '0', sellingPrice: '0', minStockLevel: '0', gstRate: '0',
     defaultLocationId: '', quantity: '0', expiryDate: ''
   });
   const [shopSpecificFields, setShopSpecificFields] = useState({});
@@ -33,6 +33,7 @@ export default function EditProductModal({ isOpen, product, onClose, onSaved }) 
       purchasePrice: String(product.purchase_price ?? 0),
       sellingPrice: String(product.selling_price ?? 0),
       minStockLevel: String(product.min_stock_level ?? 0),
+      gstRate: String(product.gst_rate ?? 0),
       defaultLocationId: product.default_location_id ? String(product.default_location_id) : '',
       quantity: String(product.current_stock ?? 0),
       expiryDate: ''
@@ -71,6 +72,7 @@ export default function EditProductModal({ isOpen, product, onClose, onSaved }) 
             purchasePrice: String(detailRes.product.purchase_price ?? 0),
             sellingPrice: String(detailRes.product.selling_price ?? 0),
             minStockLevel: String(detailRes.product.min_stock_level ?? 0),
+            gstRate: String(detailRes.product.gst_rate ?? 0),
             defaultLocationId: detailRes.product.default_location_id ? String(detailRes.product.default_location_id) : '',
             quantity: String(detailRes.product.current_stock ?? 0)
           }));
@@ -110,6 +112,7 @@ export default function EditProductModal({ isOpen, product, onClose, onSaved }) 
         purchasePrice: Number(form.purchasePrice) || 0,
         sellingPrice: Number(form.sellingPrice) || 0,
         minStockLevel: Number(form.minStockLevel) || 0,
+        gstRate: Number(form.gstRate) || 0,
         defaultLocationId: form.defaultLocationId ? Number(form.defaultLocationId) : null,
         shopSpecificFields
       };
@@ -228,7 +231,7 @@ export default function EditProductModal({ isOpen, product, onClose, onSaved }) 
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 p-4 bg-slate-50/70 rounded-2xl border border-slate-100">
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 p-4 bg-slate-50/70 rounded-2xl border border-slate-100">
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1 uppercase tracking-wider">{t('products.purchasePrice')}</label>
                 <input
@@ -244,6 +247,15 @@ export default function EditProductModal({ isOpen, product, onClose, onSaved }) 
                   onChange={(e) => update('sellingPrice', e.target.value)}
                   className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-emerald-800"
                 />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1 uppercase tracking-wider">GST %</label>
+                <input
+                  type="number" step="0.01" min="0" max="100" value={form.gstRate}
+                  onChange={(e) => update('gstRate', e.target.value)}
+                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold"
+                />
+                <p className="text-[10px] text-slate-400 mt-1">Applied during billing (0-100).</p>
               </div>
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1 uppercase tracking-wider">{t('products.minStock')} Level</label>

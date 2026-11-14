@@ -4,7 +4,8 @@ import {
   LayoutDashboard, Boxes, PlusCircle, FolderTree, QrCode,
   MapPin, Layers, DollarSign, Bell, BarChart3, Users, Settings,
   ChevronDown, ChevronRight, ArrowDownLeft, ArrowUpRight, ArrowRightLeft,
-  RotateCcw, History, Sparkles, SlidersHorizontal, HardDriveDownload, Brain
+  RotateCcw, History, Sparkles, SlidersHorizontal, HardDriveDownload, Brain,
+  ShoppingCart, ReceiptText, UserRound, Building
 } from 'lucide-react';
 
 export default function Sidebar({ activeView, onNavigate }) {
@@ -13,6 +14,7 @@ export default function Sidebar({ activeView, onNavigate }) {
   const [productsOpen, setProductsOpen] = useState(true);
   const [locationsOpen, setLocationsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [billingOpen, setBillingOpen] = useState(true);
 
   const navItemClass = (viewId) => `
     flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-medium transition cursor-pointer
@@ -168,6 +170,44 @@ export default function Sidebar({ activeView, onNavigate }) {
           <span>{t('nav.pricing')}</span>
         </div>
 
+        {/* BILLING / POS GROUP */}
+        {(isOwner || can('stock_out') || can('manage_customers')) && (
+          <div>
+            <button
+              onClick={() => setBillingOpen(!billingOpen)}
+              className="w-full flex items-center justify-between px-3 py-2 text-slate-600 hover:text-slate-900 hover:bg-slate-50 rounded-xl font-medium transition"
+            >
+              <div className="flex items-center gap-3">
+                <ShoppingCart className="w-4 h-4 text-teal-600 flex-shrink-0" />
+                <span>{t('nav.billing')}</span>
+              </div>
+              {billingOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+            </button>
+
+            {billingOpen && (
+              <div className="mt-1 space-y-0.5 animate-in fade-in duration-150">
+                {(isOwner || can('stock_out')) && (
+                  <div onClick={() => onNavigate('POS')} className={subItemClass('POS')}>
+                    <span>{t('nav.pos')}</span>
+                  </div>
+                )}
+                {(isOwner || can('view_inventory')) && (
+                  <div onClick={() => onNavigate('BILLING_HISTORY')} className={subItemClass('BILLING_HISTORY')}>
+                    <ReceiptText className="w-3 h-3 text-slate-400" />
+                    <span>{t('nav.billingHistory')}</span>
+                  </div>
+                )}
+                {(isOwner || can('manage_customers')) && (
+                  <div onClick={() => onNavigate('CUSTOMERS')} className={subItemClass('CUSTOMERS')}>
+                    <UserRound className="w-3 h-3 text-slate-400" />
+                    <span>{t('nav.customers')}</span>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
         <div onClick={() => onNavigate('ALERTS')} className={`${navItemClass('ALERTS')} justify-between`}>
           <div className="flex items-center gap-3">
             <Bell className="w-4 h-4 flex-shrink-0 text-amber-500" />
@@ -219,6 +259,12 @@ export default function Sidebar({ activeView, onNavigate }) {
                 <SlidersHorizontal className="w-3 h-3 text-slate-400" />
                 <span>{t('nav.shopDetails')}</span>
               </div>
+              {(isOwner || can('change_settings')) && (
+                <div onClick={() => onNavigate('BRANCHES')} className={subItemClass('BRANCHES')}>
+                  <Building className="w-3 h-3 text-slate-400" />
+                  <span>{t('nav.branches')}</span>
+                </div>
+              )}
               <div onClick={() => onNavigate('IMPORT_INVENTORY')} className={subItemClass('IMPORT_INVENTORY')}>
                 <HardDriveDownload className="w-3 h-3 text-slate-400" />
                 <span>{t('nav.import')}</span>
