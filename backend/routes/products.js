@@ -203,7 +203,7 @@ router.post('/', authenticateToken, requireShopAccess('add_products'), (req, res
       sellingPrice = 0,
       minStockLevel = 5,
       defaultLocationId,
-      imageUrl,
+      gstRate = 0,
       shopSpecificFields = {}
     } = req.body;
 
@@ -213,6 +213,10 @@ router.post('/', authenticateToken, requireShopAccess('add_products'), (req, res
 
     if (Number(purchasePrice) < 0 || Number(sellingPrice) < 0 || Number(minStockLevel) < 0) {
       return res.status(400).json({ error: 'Prices and minimum stock level cannot be negative' });
+    }
+
+    if (Number(gstRate) < 0 || Number(gstRate) > 100) {
+      return res.status(400).json({ error: 'GST rate must be between 0 and 100' });
     }
 
     if (!validateCategory(shopId, categoryId)) {
@@ -246,7 +250,7 @@ router.post('/', authenticateToken, requireShopAccess('add_products'), (req, res
       INSERT INTO products (
         product_code, shop_id, category_id, name, brand, variant, sku, barcode,
         purchase_price, selling_price, min_stock_level, default_location_id,
-        image_url, shop_specific_fields
+        gst_rate, shop_specific_fields
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       productCode,
@@ -261,7 +265,7 @@ router.post('/', authenticateToken, requireShopAccess('add_products'), (req, res
       Number(sellingPrice) || 0,
       Number(minStockLevel) || 0,
       defaultLocationId || null,
-      imageUrl || null,
+      Number(gstRate) || 0,
       JSON.stringify(shopSpecificFields || {})
     );
 
@@ -310,7 +314,7 @@ router.put('/:id', authenticateToken, requireShopAccess('add_products'), (req, r
       sellingPrice,
       minStockLevel,
       defaultLocationId,
-      imageUrl,
+      gstRate,
       shopSpecificFields,
       quantity,
       expiryDate
@@ -329,6 +333,10 @@ router.put('/:id', authenticateToken, requireShopAccess('add_products'), (req, r
         (sellingPrice !== undefined && Number(sellingPrice) < 0) ||
         (minStockLevel !== undefined && Number(minStockLevel) < 0)) {
       return res.status(400).json({ error: 'Prices and minimum stock level cannot be negative' });
+    }
+
+    if (gstRate !== undefined && (Number(gstRate) < 0 || Number(gstRate) > 100)) {
+      return res.status(400).json({ error: 'GST rate must be between 0 and 100' });
     }
 
     if (categoryId !== undefined && categoryId !== null && categoryId !== '' && !validateCategory(shopId, categoryId)) {
@@ -366,39 +374,39 @@ router.put('/:id', authenticateToken, requireShopAccess('add_products'), (req, r
       ? (defaultLocationId || null)
       : current.default_location_id;
 
-    const transaction = db.transaction(() => {
-      db.prepare(`
-        UPDATE products
-        SET name = ?,
-            brand = ?,
-            category_id = ?,
-            variant = ?,
-            sku = ?,
-            barcode = ?,
-            purchase_price = ?,
-            selling_price = ?,
-            min_stock_level = ?,
-            default_location_id = ?,
-            image_url = ?,
-            shop_specific_fields = ?,
-            updated_at = CURRENT_TIMESTAMP
-        WHERE id = ? AND shop_id = ?
-      `).run(
-        name !== undefined ? String(name).trim() : current.name,
-        brand !== undefined ? (brand || null) : current.brand,
-        categoryId !== undefined ? (categoryId || null) : current.category_id,
-        variant !== undefined ? (variant || null) : current.variant,
-        cleanSku,
-        cleanBarcode,
-        nextPurchasePrice,
-        nextSellingPrice,
-        minStockLevel !== undefined ? Number(minStockLevel) : current.min_stock_level,
-        nextLocationId,
-        imageUrl !== undefined ? (imageUrl || null) : current.image_url,
-        shopSpecificFields !== undefined ? JSON.stringify(shopSpecificFields || {}) : current.shop_specific_fields,
-        productId,
-        shopId
-      );
+      const transaction = db.transaction(() => {
+        db.prepare(`
+          UPDATE products
+          SET name = ?,
+              brand = ?,
+              category_id = ?,
+              variant = ?,
+              sku = ?,
+              barcode = ?,
+              purchase_price = ?,
+              selling_price = ?,
+              min_stock_level = ?,
+              default_location_id = ?,
+              gst_rate = ?,
+              shop_specific_fields = ?,
+              updated_at = CURRENT_TIMESTAMP
+          WHERE id = ? AND shop_id = ?
+        `).run(
+          name !== undefined ? String(name).trim() : current.name,
+          brand !== undefined ? (brand || null) : current.brand,
+          categoryId !== undefined ? (categoryId || null) : current.category_id,
+          variant !== undefined ? (variant || null) : current.variant,
+          cleanSku,
+          cleanBarcode,
+          nextPurchasePrice,
+          nextSellingPrice,
+          minStockLevel !== undefined ? Number(minStockLevel) : current.min_stock_level,
+          nextLocationId,
+          gstRate !== undefined ? Number(gstRate) || 0 : current.gst_rate,
+          shopSpecificFields !== undefined ? JSON.stringify(shopSpecificFields || {}) : current.shop_specific_fields,
+          productId,
+          shopId
+        );
 
       if (nextPurchasePrice !== current.purchase_price) {
         db.prepare(`

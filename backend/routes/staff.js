@@ -12,6 +12,7 @@ const DEFAULT_PERMISSIONS = {
   add_locations: false,
   stock_in: true,
   stock_out: true,
+  manage_customers: true,
   change_prices: false,
   view_reports: false,
   manage_staff: false,

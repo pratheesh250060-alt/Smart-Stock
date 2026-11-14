@@ -138,6 +138,38 @@ router.post('/', authenticateToken, requireShopAccess('add_locations'), (req, re
   }
 });
 
+// Delete a section. Locations inside it are preserved and become unassigned,
+// so no stock, shelf or history data is ever lost.
+router.delete('/sections/:id', authenticateToken, requireShopAccess('add_locations'), (req, res) => {
+  try {
+    const sectionId = req.params.id;
+    const shopId = req.shop.id;
+
+    const section = db.prepare('SELECT * FROM sections WHERE id = ? AND shop_id = ?').get(sectionId, shopId);
+    if (!section) {
+      return res.status(404).json({ error: 'Section not found' });
+    }
+
+    const locationCount = db.prepare(
+      'SELECT COUNT(*) AS c FROM locations WHERE section_id = ? AND is_active = 1'
+    ).get(sectionId).c;
+
+    const transaction = db.transaction(() => {
+      db.prepare('UPDATE locations SET section_id = NULL WHERE section_id = ? AND shop_id = ?').run(sectionId, shopId);
+      db.prepare('DELETE FROM sections WHERE id = ? AND shop_id = ?').run(sectionId, shopId);
+    });
+    transaction();
+
+    res.json({
+      message: `Section "${section.name}" deleted. ${locationCount} location(s) were kept and are now unassigned.`,
+      unassignedLocations: locationCount
+    });
+  } catch (err) {
+    console.error('Delete section error:', err);
+    res.status(500).json({ error: 'Failed to delete section' });
+  }
+});
+
 // Update Location
 router.put('/:id', authenticateToken, requireShopAccess('add_locations'), (req, res) => {
   try {

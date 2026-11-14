@@ -107,7 +107,6 @@ export function initDatabase() {
       selling_price REAL NOT NULL DEFAULT 0.0,
       min_stock_level REAL NOT NULL DEFAULT 5.0,
       default_location_id INTEGER,
-      image_url TEXT,
       shop_specific_fields TEXT DEFAULT '{}',
       is_active INTEGER DEFAULT 1,
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -228,6 +227,121 @@ function runMigrations(database) {
     }
   };
 
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS branches (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      shop_id INTEGER NOT NULL,
+      name TEXT NOT NULL,
+      code TEXT,
+      address TEXT,
+      phone TEXT,
+      is_active INTEGER DEFAULT 1,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (shop_id) REFERENCES shops(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS customers (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      shop_id INTEGER NOT NULL,
+      branch_id INTEGER NOT NULL,
+      name TEXT NOT NULL,
+      mobile TEXT NOT NULL,
+      email TEXT,
+      address TEXT,
+      notes TEXT,
+      is_active INTEGER DEFAULT 1,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (shop_id) REFERENCES shops(id) ON DELETE CASCADE,
+      FOREIGN KEY (branch_id) REFERENCES branches(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS invoices (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      shop_id INTEGER NOT NULL,
+      branch_id INTEGER NOT NULL,
+      invoice_no TEXT NOT NULL,
+      customer_id INTEGER,
+      customer_name TEXT,
+      customer_mobile TEXT,
+      subtotal REAL NOT NULL DEFAULT 0,
+      discount_total REAL NOT NULL DEFAULT 0,
+      tax_total REAL NOT NULL DEFAULT 0,
+      grand_total REAL NOT NULL DEFAULT 0,
+      tax_inclusive INTEGER NOT NULL DEFAULT 0,
+      payment_method TEXT NOT NULL DEFAULT 'CASH',
+      payment_status TEXT NOT NULL DEFAULT 'PAID',
+      notes TEXT,
+      created_by INTEGER,
+      is_voided INTEGER DEFAULT 0,
+      void_reason TEXT,
+      voided_at DATETIME,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (shop_id) REFERENCES shops(id) ON DELETE CASCADE,
+      FOREIGN KEY (branch_id) REFERENCES branches(id) ON DELETE CASCADE,
+      FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE SET NULL,
+      FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS invoice_items (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      invoice_id INTEGER NOT NULL,
+      shop_id INTEGER NOT NULL,
+      product_id INTEGER,
+      product_name TEXT NOT NULL,
+      product_code TEXT,
+      brand TEXT,
+      variant TEXT,
+      unit_price REAL NOT NULL DEFAULT 0,
+      quantity REAL NOT NULL DEFAULT 0,
+      discount REAL NOT NULL DEFAULT 0,
+      tax_rate REAL NOT NULL DEFAULT 0,
+      taxable_value REAL NOT NULL DEFAULT 0,
+      tax_amount REAL NOT NULL DEFAULT 0,
+      line_total REAL NOT NULL DEFAULT 0,
+      location_id INTEGER,
+      batch_allocations TEXT,
+      FOREIGN KEY (invoice_id) REFERENCES invoices(id) ON DELETE CASCADE,
+      FOREIGN KEY (shop_id) REFERENCES shops(id) ON DELETE CASCADE,
+      FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE SET NULL,
+      FOREIGN KEY (location_id) REFERENCES locations(id) ON DELETE SET NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_branches_shop ON branches(shop_id, is_active);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_customers_branch_mobile
+      ON customers(branch_id, mobile) WHERE is_active = 1;
+    CREATE INDEX IF NOT EXISTS idx_customers_shop ON customers(shop_id);
+    CREATE INDEX IF NOT EXISTS idx_customers_mobile ON customers(mobile);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_invoices_shop_no ON invoices(shop_id, invoice_no);
+    CREATE INDEX IF NOT EXISTS idx_invoices_branch ON invoices(branch_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_invoices_customer ON invoices(customer_id);
+    CREATE INDEX IF NOT EXISTS idx_invoice_items_invoice ON invoice_items(invoice_id);
+  `);
+
+  // Seed a default "Main Branch" for every shop so legacy data is branch-aware.
+  const shopsWithoutBranch = database.prepare(`
+    SELECT s.id FROM shops s
+    WHERE NOT EXISTS (SELECT 1 FROM branches b WHERE b.shop_id = s.id)
+  `).all();
+  if (shopsWithoutBranch.length > 0) {
+    const insertBranch = database.prepare(
+      'INSERT INTO branches (shop_id, name, code, address, phone) VALUES (?, ?, ?, ?, ?)'
+    );
+    for (const shop of shopsWithoutBranch) {
+      const fullShop = database.prepare('SELECT * FROM shops WHERE id = ?').get(shop.id);
+      let code = 'MAIN';
+      let attempt = 0;
+      while (database.prepare('SELECT id FROM branches WHERE shop_id = ? AND name = ?').get(shop.id, 'Main Branch')) {
+        code = `MAIN-${++attempt}`;
+        break;
+      }
+      insertBranch.run(shop.id, 'Main Branch', code, fullShop.address || '', '');
+    }
+    // Clean any legacy branch rows that recorded the owner name as a phone
+    database.exec(`UPDATE branches SET phone = '' WHERE phone IS NOT NULL AND phone = (SELECT owner_name FROM shops WHERE shops.id = branches.shop_id)`);
+  }
+
   // Staff identity, account status, session revocation, language preference
   addColumn('users', 'staff_id', 'TEXT');
   addColumn('users', 'is_active', 'INTEGER DEFAULT 1');
@@ -240,6 +354,20 @@ function runMigrations(database) {
 
   // Product archival metadata (archived products keep their transaction history)
   addColumn('products', 'archived_at', 'DATETIME');
+
+  // Product-level GST rate
+  addColumn('products', 'gst_rate', 'REAL DEFAULT 0');
+
+  // Remove product image columns (image feature was removed from the product)
+  const dropColumn = (table, column) => {
+    const columns = database.prepare(`PRAGMA table_info(${table})`).all();
+    if (columns.some((c) => c.name === column)) {
+      database.exec(`ALTER TABLE ${table} DROP COLUMN ${column}`);
+    }
+  };
+  dropColumn('products', 'image_url');
+  dropColumn('products', 'image_source');
+  dropColumn('products', 'image_fetched_at');
 
   database.exec(`
     CREATE UNIQUE INDEX IF NOT EXISTS idx_users_staff_id

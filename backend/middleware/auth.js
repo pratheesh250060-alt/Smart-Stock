@@ -99,6 +99,45 @@ export function requireShopAccess(permission = null) {
  * Return the shops a user may access, with the effective role and permissions.
  * Owners get every shop they own. Staff get only active shop assignments.
  */
+/**
+ * Resolve a branch for the current request and verify it belongs to the
+ * already-authorized shop (req.shop must be set by requireShopAccess first).
+ * Accepts x-branch-id header, query branch_id, or body.branchId / body.branch_id.
+ */
+export function resolveBranch(req) {
+  const shopId = req.shop.id;
+  const requested =
+    req.headers['x-branch-id'] ||
+    req.query.branch_id ||
+    req.query.branchId ||
+    (req.body && (req.body.branchId || req.body.branch_id)) ||
+    req.params.branchId ||
+    req.params.branch_id ||
+    null;
+
+  if (!requested) {
+    const err = new Error('Branch is required for this operation');
+    err.status = 400;
+    throw err;
+  }
+
+  const branch = db.prepare(
+    'SELECT * FROM branches WHERE id = ? AND shop_id = ?'
+  ).get(requested, shopId);
+
+  if (!branch) {
+    const err = new Error('Branch not found in this shop');
+    err.status = 404;
+    throw err;
+  }
+  if (!branch.is_active) {
+    const err = new Error('This branch is inactive');
+    err.status = 400;
+    throw err;
+  }
+  return branch;
+}
+
 export function getAccessibleShops(user, options = {}) {
   const owned = db.prepare('SELECT * FROM shops WHERE owner_id = ? ORDER BY created_at ASC').all(user.id)
     .map((shop) => ({ ...shop, accessRole: 'OWNER', permissions: null }));

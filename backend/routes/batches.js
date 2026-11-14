@@ -43,6 +43,52 @@ router.get('/', authenticateToken, requireShopAccess('view_inventory'), (req, re
   }
 });
 
+// Delete a batch record.
+// Stock-holding batches are rejected (remove stock via Stock Out/Damage/Transfer first).
+// Batches referenced by transaction history are archived to keep that history intact.
+// Fully unused batches are removed permanently.
+router.delete('/:id', authenticateToken, requireShopAccess('stock_in'), (req, res) => {
+  try {
+    const shopId = req.shop.id;
+    const batch = db.prepare('SELECT * FROM batches WHERE id = ? AND shop_id = ?').get(req.params.id, shopId);
+    if (!batch) {
+      return res.status(404).json({ error: 'Batch not found' });
+    }
+
+    const remaining = Number(batch.current_quantity) || 0;
+    if (remaining > 0) {
+      return res.status(400).json({
+        error: `Batch ${batch.batch_number} still holds ${remaining} units. Sell, transfer or dispose of the stock before deleting the batch.`
+      });
+    }
+
+    const txCount = db.prepare(
+      'SELECT COUNT(*) AS count FROM stock_transactions WHERE batch_id = ?'
+    ).get(batch.id).count;
+
+    if (txCount > 0) {
+      db.prepare(`
+        UPDATE batches
+        SET status = 'ARCHIVED'
+        WHERE id = ? AND shop_id = ?
+      `).run(batch.id, shopId);
+      return res.json({
+        message: `Batch ${batch.batch_number} was archived. Its transaction history has been preserved for auditing.`,
+        mode: 'ARCHIVED'
+      });
+    }
+
+    db.prepare('DELETE FROM batches WHERE id = ? AND shop_id = ?').run(batch.id, shopId);
+    res.json({
+      message: `Batch ${batch.batch_number} was permanently deleted`,
+      mode: 'DELETED'
+    });
+  } catch (err) {
+    console.error('Delete batch error:', err);
+    res.status(500).json({ error: 'Failed to delete batch' });
+  }
+});
+
 // Step 8C: Batch QR Code lookup details
 router.get('/:id/qr-details', authenticateToken, requireShopAccess('view_inventory'), (req, res) => {
   try {

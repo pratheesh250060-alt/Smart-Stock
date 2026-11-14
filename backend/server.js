@@ -19,6 +19,9 @@ import staffRoutes from './routes/staff.js';
 import importExportRoutes from './routes/import-export.js';
 import visionRoutes from './routes/vision.js';
 import aiRoutes from './routes/ai.js';
+import branchesRoutes from './routes/branches.js';
+import customersRoutes from './routes/customers.js';
+import billingRoutes from './routes/billing.js';
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -85,6 +88,9 @@ app.use('/api/staff', staffRoutes);
 app.use('/api/import-export', importExportRoutes);
 app.use('/api/vision', visionRoutes);
 app.use('/api/ai', aiRoutes);
+app.use('/api/branches', branchesRoutes);
+app.use('/api/customers', customersRoutes);
+app.use('/api/billing', billingRoutes);
 
 // Serve static frontend in production
 import path from 'path';
