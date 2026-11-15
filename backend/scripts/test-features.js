@@ -84,10 +84,11 @@ async function main() {
 
   const barcodeProd = posProducts.find((p) => !p.barcode);
   if (barcodeProd) {
-    // set a barcode to test barcode lookup
-    const setBarcode = await req('PUT', `/products/${barcodeProd.id}`, { barcode: '8901234567890' });
+    // set a unique barcode to test barcode lookup
+    const uniqueBarcode = '89012345' + String(Date.now()).slice(-5);
+    const setBarcode = await req('PUT', `/products/${barcodeProd.id}`, { barcode: uniqueBarcode });
     expect('set barcode for lookup test', setBarcode.status === 200, setBarcode.data.error);
-    const byBarcode = await req('GET', '/billing/pos/products?barcode=8901234567890');
+    const byBarcode = await req('GET', '/billing/pos/products?barcode=' + uniqueBarcode);
     expect('pos barcode lookup', byBarcode.data.products.some((p) => p.id === barcodeProd.id));
   }
 
@@ -219,6 +220,36 @@ async function main() {
   const emptyProdId = emptyProd.data.product?.id;
   const emptyDel = await req('DELETE', `/products/${emptyProdId}`);
   expect('unused product hard deleted', emptyDel.status === 200 && emptyDel.data.mode === 'DELETED', emptyDel.data.error);
+
+  // ---------- product deletion: STRICT STOCK ZERO RULE ----------
+  const ruleName = 'Stock Zero Rule Item ' + Date.now().toString(36);
+  const stockRuleProd = await req('POST', '/products', {
+    name: ruleName, categoryId: bCatId, purchasePrice: 10, sellingPrice: 20, gstRate: 5
+  });
+  const ruleProdId = stockRuleProd.data.product?.id;
+  await req('POST', '/inventory/stock-in', { productId: ruleProdId, quantity: 6, locationId: bLocId });
+  const delWithStock2 = await req('DELETE', `/products/${ruleProdId}`);
+  expect('product with stock blocked from delete', delWithStock2.status === 409, delWithStock2.data.error);
+  expect('stock-zero rejection message exact', delWithStock2.data.error ===
+    'This product cannot be deleted because stock is still available. Sell or transfer the remaining stock first.',
+    delWithStock2.data.error);
+  const stillThere = await req('GET', `/products/${ruleProdId}`);
+  expect('blocked product untouched (stock preserved)', stillThere.data.product?.current_stock === 6,
+    `stock=${stillThere.data.product?.current_stock}`);
+
+  // sell all stock via POS, then delete: history exists -> archived, history preserved
+  const drainSale = await req('POST', '/billing/invoices', {
+    branchId: mainBranch.id,
+    items: [{ productId: ruleProdId, quantity: 6 }],
+    paymentMethod: 'CASH'
+  });
+  expect('drain sale for stock-zero rule', drainSale.status === 201, drainSale.data.error);
+  const delZeroStockProd = await req('DELETE', `/products/${ruleProdId}`);
+  expect('zero-stock product with history archived', delZeroStockProd.status === 200 && delZeroStockProd.data.mode === 'ARCHIVED', delZeroStockProd.data.error);
+  // historical invoice items still reference the archived product snapshot
+  const drainDetail = await req('GET', `/billing/invoices/${drainSale.data.invoice.id}`);
+  expect('archived product invoice history preserved',
+    drainDetail.data.items.length === 1 && drainDetail.data.items[0].product_name === ruleName);
 
   // ---------- section delete ----------
   const secName = `Test Section ${Date.now().toString(36)}`;

@@ -289,9 +289,12 @@ export default function ProductsView({ onNavigate, onTriggerStockIn, onTriggerSt
                                 <Pencil className="w-4 h-4" />
                               </button>
                               <button
-                                onClick={() => setDeletingProduct(p)}
-                                className="p-1.5 bg-slate-100 hover:bg-rose-100 text-slate-600 hover:text-rose-700 rounded-lg transition"
-                                title={t('products.delete')}
+                                onClick={() => (p.current_stock || 0) > 0 ? undefined : setDeletingProduct(p)}
+                                disabled={(p.current_stock || 0) > 0}
+                                className={`p-1.5 rounded-lg transition ${(p.current_stock || 0) > 0
+                                  ? 'bg-slate-100 text-slate-300 cursor-not-allowed'
+                                  : 'bg-slate-100 hover:bg-rose-100 text-slate-600 hover:text-rose-700'}`}
+                                title={(p.current_stock || 0) > 0 ? t('products.deleteBlocked') : t('products.delete')}
                               >
                                 <Trash2 className="w-4 h-4" />
                               </button>
@@ -343,6 +346,14 @@ export default function ProductsView({ onNavigate, onTriggerStockIn, onTriggerSt
               <p className="text-xs text-slate-600 leading-relaxed">
                 {t('products.deleteConfirm', { name: deletingProduct.name })}
               </p>
+              {(deletingProduct.current_stock || 0) > 0 && (
+                <div className="flex items-start gap-2 p-3 rounded-xl bg-amber-50 border border-amber-200">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                  <p className="text-[11px] text-amber-800 font-medium leading-relaxed">
+                    {t('products.deleteBlocked')}
+                  </p>
+                </div>
+              )}
               <div className="text-[11px] text-slate-400 font-mono">
                 {deletingProduct.product_code} · {deletingProduct.sku}
               </div>
@@ -357,8 +368,10 @@ export default function ProductsView({ onNavigate, onTriggerStockIn, onTriggerSt
               </button>
               <button
                 onClick={handleDelete}
-                disabled={deleteLoading}
-                className="py-2.5 px-5 rounded-xl bg-rose-600 text-white font-bold text-xs hover:bg-rose-700 shadow-md shadow-rose-600/20 transition active:scale-95 disabled:opacity-60 flex items-center gap-2"
+                disabled={deleteLoading || (deletingProduct.current_stock || 0) > 0}
+                className={`py-2.5 px-5 rounded-xl text-white font-bold text-xs shadow-md transition active:scale-95 disabled:opacity-60 flex items-center gap-2 ${(deletingProduct.current_stock || 0) > 0
+                  ? 'bg-slate-400 cursor-not-allowed'
+                  : 'bg-rose-600 hover:bg-rose-700 shadow-rose-600/20'}`}
               >
                 {deleteLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
                 {deleteLoading ? t('common.processing') : t('common.delete')}

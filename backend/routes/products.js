@@ -493,8 +493,10 @@ router.put('/:id', authenticateToken, requireShopAccess('add_products'), (req, r
 });
 
 // Delete Product
-// - Products without transaction history are permanently deleted.
-// - Products with history are archived so reports and audits remain accurate.
+// STRICT STOCK ZERO RULE: a product may only be deleted when its available
+// stock is zero across every location and batch. If transaction history
+// exists, the product is archived (never hard-deleted) so invoices, reports
+// and audits keep their historical product information intact.
 router.delete('/:id', authenticateToken, requireShopAccess('add_products'), (req, res) => {
   try {
     const productId = req.params.id;
@@ -503,6 +505,21 @@ router.delete('/:id', authenticateToken, requireShopAccess('add_products'), (req
     const product = db.prepare('SELECT * FROM products WHERE id = ? AND shop_id = ? AND is_active = 1').get(productId, shopId);
     if (!product) {
       return res.status(404).json({ error: 'Product not found' });
+    }
+
+    const invSum = db.prepare(
+      'SELECT COALESCE(SUM(quantity), 0) AS s FROM inventory_levels WHERE product_id = ? AND shop_id = ?'
+    ).get(productId, shopId).s;
+    const batchSum = db.prepare(
+      'SELECT COALESCE(SUM(current_quantity), 0) AS s FROM batches WHERE product_id = ? AND shop_id = ?'
+    ).get(productId, shopId).s;
+    const totalStock = Number(invSum || 0) + Number(batchSum || 0);
+
+    if (totalStock > 0) {
+      return res.status(409).json({
+        error: 'This product cannot be deleted because stock is still available. Sell or transfer the remaining stock first.',
+        available_stock: totalStock
+      });
     }
 
     const txCount = db.prepare(

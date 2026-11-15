@@ -66,15 +66,22 @@ async function main() {
   const badGst = await req('POST', '/products', { name: 'Bad GST', gstRate: 150, categoryId });
   log('invalid gst rejected', badGst.status === 400, badGst.data.error);
 
-  // expired stock cannot be sold
+  // expired stock cannot be sold: the sellable pool excludes expired batches,
+  // but valid stock remains sellable while any of it is available
   await req('POST', '/inventory/stock-in', {
     productId: product.id, quantity: 3, locationId: locId,
-    expiryDate: '2020-01-01', batchNumber: 'EXP-TEST'
+    expiryDate: '2020-01-01', batchNumber: 'EXP-TEST-' + Date.now().toString(36)
   });
-  const expiredSale = await req('POST', '/billing/invoices', {
+  const totalStock = (await req('GET', `/products/${product.id}`)).data.product.current_stock;
+  const goodSale = await req('POST', '/billing/invoices', {
     branchId: branch.id, items: [{ productId: product.id, quantity: 1 }], paymentMethod: 'CASH'
   });
-  log('expired stock blocked from sale', expiredSale.status === 400, expiredSale.data.error);
+  log('valid stock sellable despite expired batch', goodSale.status === 201, goodSale.data.error);
+  const remainingStock = (await req('GET', `/products/${product.id}`)).data.product.current_stock;
+  const overExpired = await req('POST', '/billing/invoices', {
+    branchId: branch.id, items: [{ productId: product.id, quantity: remainingStock }], paymentMethod: 'CASH'
+  });
+  log('expired stock not sellable', overExpired.status === 400 && /expired/i.test(overExpired.data.error || ''), overExpired.data.error);
 
   // cleanup GST test product (no transactions were voided; product has tx so it archives)
   await req('DELETE', `/products/${product.id}`);

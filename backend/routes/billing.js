@@ -266,8 +266,10 @@ router.post('/invoices', authenticateToken, requireShopAccess('stock_out'), (req
       return res.status(400).json({ error: 'Order discount cannot be negative' });
     }
 
-    // Resolve customer (branch-scoped) — register inline if name+mobile given
+    // Resolve customer (branch-scoped) — inline registration is deferred into
+    // the checkout transaction so a failed sale never registers a customer.
     let customerRecord = null;
+    let newCustomerData = null;
     if (customerId) {
       customerRecord = db.prepare(
         'SELECT * FROM customers WHERE id = ? AND branch_id = ? AND shop_id = ? AND is_active = 1'
@@ -287,11 +289,7 @@ router.post('/invoices', authenticateToken, requireShopAccess('stock_out'), (req
         'SELECT * FROM customers WHERE branch_id = ? AND mobile = ? AND is_active = 1'
       ).get(branch.id, normalized);
       if (!customerRecord) {
-        const result = db.prepare(`
-          INSERT INTO customers (shop_id, branch_id, name, mobile)
-          VALUES (?, ?, ?, ?)
-        `).run(shopId, branch.id, String(customer.name).trim(), normalized);
-        customerRecord = db.prepare('SELECT * FROM customers WHERE id = ?').get(result.lastInsertRowid);
+        newCustomerData = { name: String(customer.name).trim(), mobile: normalized };
       }
     }
 
@@ -311,18 +309,17 @@ router.post('/invoices', authenticateToken, requireShopAccess('stock_out'), (req
         return res.status(404).json({ error: `Product ${productId} not found` });
       }
 
-      // Expired stock can never be sold
-      const expiredBatch = db.prepare(`
-        SELECT batch_number, expiry_date FROM batches
+      // Expired stock can never be sold — excluded from sellable stock below
+      const expiredQty = Number(db.prepare(`
+        SELECT COALESCE(SUM(current_quantity), 0) AS s FROM batches
         WHERE product_id = ? AND shop_id = ? AND current_quantity > 0
           AND expiry_date IS NOT NULL AND date(expiry_date) < date('now')
-        LIMIT 1
-      `).get(productId, shopId);
-      if (expiredBatch) {
-        return res.status(400).json({
-          error: `"${product.name}" only has stock from expired batch ${expiredBatch.batch_number} (expired ${expiredBatch.expiry_date}). Expired stock cannot be sold.`
-        });
-      }
+      `).get(productId, shopId).s || 0);
+
+      const totalStock = Number(db.prepare(
+        'SELECT COALESCE(SUM(quantity), 0) AS s FROM inventory_levels WHERE product_id = ? AND shop_id = ?'
+      ).get(productId, shopId).s || 0);
+      const sellableStock = Math.max(0, totalStock - expiredQty);
 
       // Sale location: item override > product default > location holding the most stock
       const locId = item.locationId || item.location_id || product.default_location_id
@@ -339,15 +336,28 @@ router.post('/invoices', authenticateToken, requireShopAccess('stock_out'), (req
       const inv = db.prepare(
         'SELECT quantity FROM inventory_levels WHERE shop_id = ? AND product_id = ? AND location_id = ?'
       ).get(shopId, productId, locId);
-      const available = inv ? Number(inv.quantity) : 0;
 
       // Multiple lines for the same product share the pool
       const alreadyReserved = preparedItems
         .filter((p) => p.product_id === product.id)
         .reduce((sum, p) => sum + p.quantity, 0);
-      if (available < qty + alreadyReserved) {
+      const requested = qty + alreadyReserved;
+
+      if (sellableStock < requested) {
+        if (totalStock >= requested) {
+          return res.status(400).json({
+            error: `"${product.name}" cannot be sold: ${expiredQty} unit(s) are from expired batches and cannot be sold. Sellable stock: ${sellableStock}, requested: ${requested}.`
+          });
+        }
         return res.status(400).json({
-          error: `Insufficient stock for "${product.name}". Available: ${available}, requested: ${qty + alreadyReserved}`
+          error: `Insufficient stock for "${product.name}". Available: ${sellableStock}, requested: ${requested}`
+        });
+      }
+
+      const available = inv ? Number(inv.quantity) : 0;
+      if (available < requested) {
+        return res.status(400).json({
+          error: `Insufficient stock for "${product.name}" at the selected location. Available: ${available}, requested: ${requested}`
         });
       }
 
@@ -400,6 +410,15 @@ router.post('/invoices', authenticateToken, requireShopAccess('stock_out'), (req
     let invoiceId = null;
 
     const tx = db.transaction(() => {
+      // Register a new walk-in customer inside the same atomic checkout
+      if (newCustomerData) {
+        const reg = db.prepare(`
+          INSERT INTO customers (shop_id, branch_id, name, mobile)
+          VALUES (?, ?, ?, ?)
+        `).run(shopId, branch.id, newCustomerData.name, newCustomerData.mobile);
+        customerRecord = db.prepare('SELECT * FROM customers WHERE id = ?').get(reg.lastInsertRowid);
+      }
+
       const result = db.prepare(`
         INSERT INTO invoices (
           shop_id, branch_id, invoice_no, customer_id, customer_name, customer_mobile,
@@ -425,13 +444,15 @@ router.post('/invoices', authenticateToken, requireShopAccess('stock_out'), (req
       invoiceId = result.lastInsertRowid;
 
       for (const line of preparedItems) {
-        // FEFO deduction with recorded allocations so voids can restock exactly
+        // FEFO deduction at the sale location with recorded allocations so
+        // voids can restock exactly
         const batches = db.prepare(`
           SELECT id, current_quantity FROM batches
           WHERE product_id = ? AND shop_id = ? AND current_quantity > 0
+            AND (location_id = ? OR location_id IS NULL)
             AND (expiry_date IS NULL OR date(expiry_date) >= date('now'))
           ORDER BY (expiry_date IS NULL) ASC, expiry_date ASC, created_at ASC
-        `).all(line.product_id, shopId);
+        `).all(line.product_id, shopId, line.location_id);
 
         let remaining = line.quantity;
         const allocations = [];
