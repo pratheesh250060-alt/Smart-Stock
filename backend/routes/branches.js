@@ -4,6 +4,51 @@ import { authenticateToken, requireShopAccess, resolveBranch } from '../middlewa
 
 const router = express.Router();
 
+const GST_TYPES = ['REGULAR', 'COMPOSITION', 'UNREGISTERED'];
+
+function cleanBranchGst(body) {
+  const out = {};
+  if (body.legalName !== undefined) out.legal_name = body.legalName ? String(body.legalName).trim() : null;
+  if (body.gstin !== undefined) {
+    if (body.gstin) {
+      const normalized = String(body.gstin).toUpperCase().replace(/\s/g, '');
+      if (!/^[0-9]{2}[A-Z0-9]{13}$/.test(normalized)) {
+        const err = new Error('GSTIN must be a 15-character code (2-digit state code + 13 alphanumeric characters)');
+        err.status = 400;
+        throw err;
+      }
+      out.gstin = normalized;
+    } else {
+      out.gstin = null;
+    }
+  }
+  if (body.state !== undefined) out.state = body.state ? String(body.state).trim() : null;
+  if (body.stateCode !== undefined) {
+    if (body.stateCode) {
+      const sc = String(body.stateCode).trim();
+      if (!/^[0-9]{1,2}$/.test(sc)) {
+        const err = new Error('State code must be 1-2 digits (e.g. 33 for Tamil Nadu)');
+        err.status = 400;
+        throw err;
+      }
+      out.state_code = sc;
+    } else {
+      out.state_code = null;
+    }
+  }
+  if (body.registeredAddress !== undefined) out.registered_address = body.registeredAddress ? String(body.registeredAddress).trim() : null;
+  if (body.gstRegistrationType !== undefined) {
+    const t = String(body.gstRegistrationType || '').toUpperCase();
+    if (t && !GST_TYPES.includes(t)) {
+      const err = new Error('GST registration type must be Regular, Composition or Unregistered');
+      err.status = 400;
+      throw err;
+    }
+    out.gst_registration_type = t || null;
+  }
+  return out;
+}
+
 // List branches for the current shop
 router.get('/', authenticateToken, requireShopAccess('view_inventory'), (req, res) => {
   try {
@@ -31,6 +76,7 @@ router.post('/', authenticateToken, requireShopAccess('change_settings'), (req, 
   try {
     const shopId = req.shop.id;
     const { name, code, address, phone } = req.body;
+    const gst = cleanBranchGst(req.body);
 
     if (!name || !String(name).trim()) {
       return res.status(400).json({ error: 'Branch name is required' });
@@ -45,19 +91,27 @@ router.post('/', authenticateToken, requireShopAccess('change_settings'), (req, 
     }
 
     const result = db.prepare(`
-      INSERT INTO branches (shop_id, name, code, address, phone)
-      VALUES (?, ?, ?, ?, ?)
+      INSERT INTO branches (shop_id, name, code, address, phone,
+        legal_name, gstin, state, state_code, registered_address, gst_registration_type)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       shopId,
       cleanName,
       code ? String(code).trim().toUpperCase() : null,
       address ? String(address).trim() : null,
-      phone ? String(phone).trim() : null
+      phone ? String(phone).trim() : null,
+      gst.legal_name || null,
+      gst.gstin || null,
+      gst.state || null,
+      gst.state_code || null,
+      gst.registered_address || null,
+      gst.gst_registration_type || null
     );
 
     const branch = db.prepare('SELECT * FROM branches WHERE id = ?').get(result.lastInsertRowid);
     res.status(201).json({ message: 'Branch created successfully', branch });
   } catch (err) {
+    if (err.status) return res.status(err.status).json({ error: err.message });
     console.error('Create branch error:', err);
     res.status(500).json({ error: 'Failed to create branch' });
   }
@@ -73,6 +127,7 @@ router.put('/:id', authenticateToken, requireShopAccess('change_settings'), (req
     }
 
     const { name, code, address, phone, isActive } = req.body;
+    const gst = cleanBranchGst(req.body);
     if (name !== undefined && !String(name || '').trim()) {
       return res.status(400).json({ error: 'Branch name cannot be empty' });
     }
@@ -90,7 +145,8 @@ router.put('/:id', authenticateToken, requireShopAccess('change_settings'), (req
     // customers and invoices are preserved either way (soft state only).
     db.prepare(`
       UPDATE branches
-      SET name = ?, code = ?, address = ?, phone = ?, is_active = ?, updated_at = CURRENT_TIMESTAMP
+      SET name = ?, code = ?, address = ?, phone = ?, is_active = ?, updated_at = CURRENT_TIMESTAMP,
+        legal_name = ?, gstin = ?, state = ?, state_code = ?, registered_address = ?, gst_registration_type = ?
       WHERE id = ? AND shop_id = ?
     `).run(
       cleanName,
@@ -98,6 +154,12 @@ router.put('/:id', authenticateToken, requireShopAccess('change_settings'), (req
       address !== undefined ? (address ? String(address).trim() : null) : branch.address,
       phone !== undefined ? (phone ? String(phone).trim() : null) : branch.phone,
       isActive !== undefined ? (isActive ? 1 : 0) : branch.is_active,
+      gst.legal_name !== undefined ? gst.legal_name : branch.legal_name,
+      gst.gstin !== undefined ? gst.gstin : branch.gstin,
+      gst.state !== undefined ? gst.state : branch.state,
+      gst.state_code !== undefined ? gst.state_code : branch.state_code,
+      gst.registered_address !== undefined ? gst.registered_address : branch.registered_address,
+      gst.gst_registration_type !== undefined ? gst.gst_registration_type : branch.gst_registration_type,
       branch.id,
       shopId
     );
@@ -105,6 +167,7 @@ router.put('/:id', authenticateToken, requireShopAccess('change_settings'), (req
     const updated = db.prepare('SELECT * FROM branches WHERE id = ?').get(branch.id);
     res.json({ message: 'Branch updated successfully', branch: updated });
   } catch (err) {
+    if (err.status) return res.status(err.status).json({ error: err.message });
     console.error('Update branch error:', err);
     res.status(500).json({ error: 'Failed to update branch' });
   }

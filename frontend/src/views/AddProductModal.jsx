@@ -7,7 +7,7 @@ import {
 } from 'lucide-react';
 
 export default function AddProductModal({ isOpen, onClose, onProductCreated }) {
-  const { currentShop } = useAuth();
+  const { currentShop, t } = useAuth();
   const shopType = currentShop?.type || 'Grocery Store';
 
   const [categories, setCategories] = useState([]);
@@ -26,6 +26,10 @@ export default function AddProductModal({ isOpen, onClose, onProductCreated }) {
   const [sellingPrice, setSellingPrice] = useState('');
   const [minStockLevel, setMinStockLevel] = useState('5');
   const [gstRate, setGstRate] = useState('0');
+  const [hsnCode, setHsnCode] = useState('');
+  const [taxCategory, setTaxCategory] = useState('');
+  const [taxInclusive, setTaxInclusive] = useState('DEFAULT');
+  const [gstEffectiveFrom, setGstEffectiveFrom] = useState('');
   const [defaultLocationId, setDefaultLocationId] = useState('');
 
   // Dynamic Shop-Specific Fields (Step 7)
@@ -109,6 +113,10 @@ export default function AddProductModal({ isOpen, onClose, onProductCreated }) {
         sellingPrice: Number(sellingPrice) || 0,
         minStockLevel: Number(minStockLevel) || 5,
         gstRate: Number(gstRate) || 0,
+        hsnCode: hsnCode || undefined,
+        taxCategory: taxCategory || undefined,
+        taxInclusive: taxInclusive === 'DEFAULT' ? undefined : (taxInclusive === 'INCLUSIVE' ? true : false),
+        gstEffectiveFrom: gstEffectiveFrom || undefined,
         defaultLocationId: defaultLocationId ? Number(defaultLocationId) : null,
         shopSpecificFields: shopSpecific
       });
@@ -322,16 +330,65 @@ export default function AddProductModal({ isOpen, onClose, onProductCreated }) {
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1 uppercase tracking-wider">
-                  GST %
+                  {t('gst.rate')}
                 </label>
                 <input
                   type="number"
                   step="0.01"
                   min="0"
                   max="100"
+                  list="gst-rate-options"
                   value={gstRate}
                   onChange={(e) => setGstRate(e.target.value)}
                   className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+                <datalist id="gst-rate-options">
+                  {[0, 0.25, 1.5, 3, 5, 12, 18, 28, 40].map((r) => <option key={r} value={r} />)}
+                </datalist>
+              </div>
+            </div>
+
+            {/* GST CONFIGURATION (HSN / tax category / pricing mode / effective date) */}
+            <div className="grid grid-cols-2 gap-3 p-3 bg-slate-50/70 rounded-xl border border-slate-100 text-xs">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-700 mb-1">{t('gst.hsn')}</label>
+                <input
+                  type="text"
+                  placeholder={t('gst.hsnPlaceholder')}
+                  value={hsnCode}
+                  onChange={(e) => setHsnCode(e.target.value)}
+                  className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-700 mb-1">{t('gst.taxCategory')}</label>
+                <input
+                  type="text"
+                  placeholder={t('gst.taxCategoryPlaceholder')}
+                  value={taxCategory}
+                  onChange={(e) => setTaxCategory(e.target.value)}
+                  className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-700 mb-1">{t('gst.pricingMode')}</label>
+                <select
+                  value={taxInclusive}
+                  onChange={(e) => setTaxInclusive(e.target.value)}
+                  className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs"
+                >
+                  <option value="DEFAULT">{t('gst.useShopDefault')}</option>
+                  <option value="EXCLUSIVE">{t('gst.taxExclusive')}</option>
+                  <option value="INCLUSIVE">{t('gst.taxInclusive')}</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-700 mb-1">{t('gst.effectiveFrom')}</label>
+                <input
+                  type="date"
+                  value={gstEffectiveFrom}
+                  onChange={(e) => setGstEffectiveFrom(e.target.value)}
+                  className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs"
                 />
               </div>
             </div>

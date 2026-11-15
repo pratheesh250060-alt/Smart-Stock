@@ -6,7 +6,10 @@ import {
   Building, Plus, Pencil, Trash2, Loader2, AlertTriangle, CheckCircle2, X
 } from 'lucide-react';
 
-const emptyForm = { id: null, name: '', code: '', address: '', phone: '' };
+const emptyForm = {
+  id: null, name: '', code: '', address: '', phone: '',
+  legalName: '', gstin: '', state: '', stateCode: '', registeredAddress: '', gstRegistrationType: 'REGULAR'
+};
 
 export default function BranchesView() {
   const { currentShop, can, t } = useAuth();
@@ -41,7 +44,15 @@ export default function BranchesView() {
     if (!form.name.trim()) { setError('Branch name is required'); return; }
     setSaving(true);
     try {
-      const payload = { name: form.name.trim(), code: form.code.trim(), address: form.address.trim(), phone: form.phone.trim() };
+      const payload = {
+        name: form.name.trim(), code: form.code.trim(), address: form.address.trim(), phone: form.phone.trim(),
+        legalName: form.legalName.trim() || undefined,
+        gstin: form.gstin.trim() || undefined,
+        state: form.state.trim() || undefined,
+        stateCode: form.stateCode.trim() || undefined,
+        registeredAddress: form.registeredAddress.trim() || undefined,
+        gstRegistrationType: form.gstRegistrationType || 'REGULAR'
+      };
       if (form.id) {
         const data = await apiRequest(`/branches/${form.id}`, 'PUT', payload);
         setNotice(data.message || 'Branch updated');
@@ -110,6 +121,7 @@ export default function BranchesView() {
                 <tr>
                   <th className="px-4 py-2.5 font-bold">{t('branches.name')}</th>
                   <th className="px-4 py-2.5 font-bold">{t('branches.code')}</th>
+                  <th className="px-4 py-2.5 font-bold">{t('gst.gstin')}</th>
                   <th className="px-4 py-2.5 font-bold">{t('branches.address')}</th>
                   <th className="px-4 py-2.5 font-bold text-right">{t('branches.customers')}</th>
                   <th className="px-4 py-2.5 font-bold text-right">{t('branches.invoices')}</th>
@@ -125,6 +137,7 @@ export default function BranchesView() {
                       <Building className="w-3.5 h-3.5 text-slate-400" />{b.name}
                     </td>
                     <td className="px-4 py-2.5">{b.code || '—'}</td>
+                    <td className="px-4 py-2.5 font-mono text-[10px]">{b.gstin || '—'}</td>
                     <td className="px-4 py-2.5 text-slate-500 max-w-[200px] truncate">{b.address || '—'}</td>
                     <td className="px-4 py-2.5 text-right">{b.customer_count}</td>
                     <td className="px-4 py-2.5 text-right">{b.invoice_count}</td>
@@ -138,7 +151,13 @@ export default function BranchesView() {
                       {canManage && (
                         <>
                           <button
-                            onClick={() => setForm({ id: b.id, name: b.name, code: b.code || '', address: b.address || '', phone: b.phone || '' })}
+                            onClick={() => setForm({
+                              id: b.id, name: b.name, code: b.code || '', address: b.address || '', phone: b.phone || '',
+                              legalName: b.legal_name || '', gstin: b.gstin || '',
+                              state: b.state || '', stateCode: b.state_code || '',
+                              registeredAddress: b.registered_address || '',
+                              gstRegistrationType: b.gst_registration_type || 'REGULAR'
+                            })}
                             className="p-1.5 text-slate-400 hover:text-blue-600" title="Edit"
                           >
                             <Pencil className="w-4 h-4" />
@@ -158,7 +177,7 @@ export default function BranchesView() {
       {/* Add/Edit modal */}
       {form && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl w-full max-w-md p-5 space-y-3">
+          <div className="bg-white rounded-2xl w-full max-w-lg p-5 space-y-3 max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between">
               <span className="font-bold text-sm text-slate-800 flex items-center gap-2"><Building className="w-4 h-4 text-emerald-600" />{form.id ? 'Edit Branch' : t('branches.add')}</span>
               <button onClick={() => setForm(null)} className="p-1 hover:bg-slate-100 rounded-lg"><X className="w-4 h-4" /></button>
@@ -167,6 +186,23 @@ export default function BranchesView() {
             <input value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} placeholder={`${t('branches.code')} (optional)`} className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-xs" />
             <input value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} placeholder={`${t('branches.address')} (optional)`} className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-xs" />
             <input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder={`${t('branches.phone')} (optional)`} className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-xs" />
+
+            <div className="pt-2 border-t border-slate-100">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 mb-2">{t('gst.branchGstTitle')}</div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <input value={form.legalName} onChange={(e) => setForm({ ...form, legalName: e.target.value })} placeholder={t('gst.legalName')} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
+                <input value={form.gstin} onChange={(e) => setForm({ ...form, gstin: e.target.value.toUpperCase() })} placeholder={t('gst.gstin')} maxLength={15} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono uppercase" />
+                <input value={form.state} onChange={(e) => setForm({ ...form, state: e.target.value })} placeholder={t('gst.state')} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
+                <input value={form.stateCode} onChange={(e) => setForm({ ...form, stateCode: e.target.value.replace(/\D/g, '').slice(0, 2) })} placeholder={t('gst.stateCode')} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
+                <select value={form.gstRegistrationType} onChange={(e) => setForm({ ...form, gstRegistrationType: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs col-span-2">
+                  <option value="REGULAR">{t('gst.regular')}</option>
+                  <option value="COMPOSITION">{t('gst.composition')}</option>
+                  <option value="UNREGISTERED">{t('gst.unregistered')}</option>
+                </select>
+                <textarea value={form.registeredAddress} onChange={(e) => setForm({ ...form, registeredAddress: e.target.value })} placeholder={t('gst.registeredAddress')} rows={2} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs col-span-2" />
+              </div>
+            </div>
+
             <div className="flex gap-2">
               <button onClick={() => setForm(null)} className="flex-1 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold">Cancel</button>
               <button onClick={saveBranch} disabled={saving} className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold disabled:opacity-50 flex items-center justify-center gap-2">

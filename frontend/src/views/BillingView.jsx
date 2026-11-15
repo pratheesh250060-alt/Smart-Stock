@@ -25,6 +25,7 @@ export default function BillingView() {
   const [cart, setCart] = useState([]);
   const [orderDiscount, setOrderDiscount] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('CASH');
+  const [supplyType, setSupplyType] = useState('INTRA');
   const [customer, setCustomer] = useState(null);
   const [mobileQuery, setMobileQuery] = useState('');
   const [newCustomerName, setNewCustomerName] = useState('');
@@ -160,10 +161,14 @@ export default function BillingView() {
   };
 
   // Client-side mirror of the backend math for display only
+  const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
   const subtotal = cart.reduce((s, i) => s + i.unit_price * i.quantity, 0);
   const orderDiscountNum = Math.min(Number(orderDiscount) || 0, subtotal);
-  const taxTotal = cart.reduce((s, i) => s + (i.unit_price * i.quantity) * (i.tax_rate / 100), 0);
-  const grandTotal = Math.max(0, subtotal + taxTotal - orderDiscountNum);
+  const taxTotal = round2(cart.reduce((s, i) => s + (i.unit_price * i.quantity) * (i.tax_rate / 100), 0));
+  const cgstTotal = supplyType === 'INTER' ? 0 : round2(taxTotal / 2);
+  const sgstTotal = supplyType === 'INTER' ? 0 : round2(taxTotal - cgstTotal);
+  const igstTotal = supplyType === 'INTER' ? taxTotal : 0;
+  const grandTotal = Math.max(0, round2(subtotal + taxTotal - orderDiscountNum));
 
   const completeSale = async () => {
     setError(null);
@@ -175,6 +180,7 @@ export default function BillingView() {
         items: cart.map((i) => ({ productId: i.product_id, quantity: i.quantity })),
         orderDiscount: orderDiscountNum,
         paymentMethod,
+        supplyType,
         customerId: customer ? customer.id : undefined
       };
       const data = await apiRequest('/billing/invoices', 'POST', payload);
@@ -361,12 +367,26 @@ export default function BillingView() {
                   className="w-20 px-2 py-1 rounded-lg border border-slate-200 text-right text-[11px]"
                 />
               </div>
-              <div className="flex justify-between text-[11px] text-slate-600"><span>{t('billing.gst')}</span><span className="font-bold">{formatMoney(taxTotal, currency)}</span></div>
+              <div className="flex justify-between text-[11px] text-slate-600">
+                <span>{supplyType === 'INTER' ? t('gst.igst') : `${t('gst.cgst')} + ${t('gst.sgst')}`}</span>
+                <span className="font-bold">
+                  {supplyType === 'INTER'
+                    ? formatMoney(igstTotal, currency)
+                    : `${formatMoney(cgstTotal, currency)} + ${formatMoney(sgstTotal, currency)}`}
+                </span>
+              </div>
               <div className="flex justify-between text-sm pt-1 border-t border-slate-200 mt-1">
                 <span className="font-black text-slate-800">{t('billing.grandTotal')}</span>
                 <span className="font-black text-emerald-700">{formatMoney(grandTotal, currency)}</span>
               </div>
-              <div className="flex items-center gap-2 pt-1">
+              <div className="flex items-center gap-2">
+                <span className="text-[10px] font-semibold text-slate-500">{t('gst.supplyType')}:</span>
+                <select value={supplyType} onChange={(e) => setSupplyType(e.target.value)} className="flex-1 px-2 py-1.5 rounded-lg border border-slate-200 text-[11px] font-semibold">
+                  <option value="INTRA">{t('gst.intraState')}</option>
+                  <option value="INTER">{t('gst.interState')}</option>
+                </select>
+              </div>
+              <div className="flex items-center gap-2">
                 <span className="text-[10px] font-semibold text-slate-500">{t('billing.paymentMethod')}:</span>
                 <select value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)} className="flex-1 px-2 py-1.5 rounded-lg border border-slate-200 text-[11px] font-semibold">
                   {PAYMENT_METHODS.map((m) => <option key={m.value} value={m.value}>{t(m.labelKey)}</option>)}
@@ -407,6 +427,12 @@ export default function BillingView() {
                 <span className="font-bold">{t('billing.invoiceNo')}: {lastInvoice.invoice?.invoice_no}</span>
                 <span>{lastInvoice.invoice?.created_at ? new Date(lastInvoice.invoice.created_at).toLocaleString() : ''}</span>
               </div>
+              {(lastInvoice.invoice?.branch_gstin || lastInvoice.invoice?.place_of_supply) && (
+                <div className="mb-2 text-[10px] text-slate-500">
+                  {lastInvoice.invoice?.branch_gstin && <div>GSTIN: <span className="font-mono font-semibold">{lastInvoice.invoice.branch_gstin}</span></div>}
+                  {lastInvoice.invoice?.place_of_supply && <div>{t('gst.placeOfSupply')}: {lastInvoice.invoice.place_of_supply}</div>}
+                </div>
+              )}
               {lastInvoice.customer && (
                 <div className="mb-2">Customer: <span className="font-semibold">{lastInvoice.customer.name}</span> ({lastInvoice.customer.mobile})</div>
               )}
@@ -422,7 +448,10 @@ export default function BillingView() {
                 <tbody>
                   {(lastInvoice.items || []).map((it) => (
                     <tr key={it.id} className="border-t border-slate-100">
-                      <td className="py-1 font-semibold">{it.product_name}</td>
+                      <td className="py-1 font-semibold">
+                        {it.product_name}
+                        {it.hsn_code ? <span className="text-[9px] text-slate-400 font-mono ml-1">HSN {it.hsn_code}</span> : null}
+                      </td>
                       <td className="py-1 text-right">{it.quantity}</td>
                       <td className="py-1 text-right">{formatMoney(it.unit_price, lastInvoice.currency)}</td>
                       <td className="py-1 text-right font-bold">{formatMoney(it.line_total, lastInvoice.currency)}</td>
@@ -433,7 +462,14 @@ export default function BillingView() {
               <div className="space-y-1 mt-2">
                 <div className="flex justify-between"><span>{t('billing.subtotal')}</span><span className="font-semibold">{formatMoney(lastInvoice.invoice?.subtotal, lastInvoice.currency)}</span></div>
                 <div className="flex justify-between"><span>{t('billing.discount')}</span><span className="font-semibold">-{formatMoney(lastInvoice.invoice?.discount_total, lastInvoice.currency)}</span></div>
-                <div className="flex justify-between"><span>{t('billing.gst')}</span><span className="font-semibold">{formatMoney(lastInvoice.invoice?.tax_total, lastInvoice.currency)}</span></div>
+                {Number(lastInvoice.invoice?.igst_total) > 0 ? (
+                  <div className="flex justify-between"><span>{t('gst.igst')}{Number(lastInvoice.invoice?.tax_inclusive) === 1 ? ' (incl.)' : ''}</span><span className="font-semibold">{formatMoney(lastInvoice.invoice?.igst_total, lastInvoice.currency)}</span></div>
+                ) : (
+                  <>
+                    <div className="flex justify-between"><span>{t('gst.cgst')}{Number(lastInvoice.invoice?.tax_inclusive) === 1 ? ' (incl.)' : ''}</span><span className="font-semibold">{formatMoney(lastInvoice.invoice?.cgst_total, lastInvoice.currency)}</span></div>
+                    <div className="flex justify-between"><span>{t('gst.sgst')}{Number(lastInvoice.invoice?.tax_inclusive) === 1 ? ' (incl.)' : ''}</span><span className="font-semibold">{formatMoney(lastInvoice.invoice?.sgst_total, lastInvoice.currency)}</span></div>
+                  </>
+                )}
                 <div className="flex justify-between text-sm font-black border-t border-slate-200 pt-1 mt-1">
                   <span>{t('billing.grandTotal')}</span>
                   <span>{formatMoney(lastInvoice.invoice?.grand_total, lastInvoice.currency)}</span>

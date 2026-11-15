@@ -391,6 +391,133 @@ function runMigrations(database) {
       update.run(`STF-${counter}`, row.id);
     }
   }
+
+  // ---- GST & Supplier extension (additive migration; preserves all records) ----
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS suppliers (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      supplier_code TEXT NOT NULL,
+      shop_id INTEGER NOT NULL,
+      branch_id INTEGER,
+      name TEXT NOT NULL,
+      company_name TEXT,
+      gstin TEXT,
+      mobile TEXT,
+      alt_mobile TEXT,
+      email TEXT,
+      address TEXT,
+      city TEXT,
+      state TEXT,
+      state_code TEXT,
+      pin_code TEXT,
+      gst_registration_type TEXT NOT NULL DEFAULT 'UNREGISTERED',
+      status TEXT NOT NULL DEFAULT 'ACTIVE',
+      notes TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (shop_id) REFERENCES shops(id) ON DELETE CASCADE,
+      FOREIGN KEY (branch_id) REFERENCES branches(id) ON DELETE SET NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS purchases (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      shop_id INTEGER NOT NULL,
+      branch_id INTEGER NOT NULL,
+      purchase_no TEXT NOT NULL,
+      supplier_id INTEGER,
+      supplier_name TEXT,
+      supplier_gstin TEXT,
+      supplier_invoice_no TEXT,
+      supplier_invoice_date DATE,
+      supply_type TEXT NOT NULL DEFAULT 'INTRA',
+      subtotal REAL NOT NULL DEFAULT 0,
+      discount_total REAL NOT NULL DEFAULT 0,
+      tax_total REAL NOT NULL DEFAULT 0,
+      cgst_total REAL NOT NULL DEFAULT 0,
+      sgst_total REAL NOT NULL DEFAULT 0,
+      igst_total REAL NOT NULL DEFAULT 0,
+      grand_total REAL NOT NULL DEFAULT 0,
+      payment_status TEXT NOT NULL DEFAULT 'UNPAID',
+      notes TEXT,
+      created_by INTEGER,
+      is_voided INTEGER DEFAULT 0,
+      void_reason TEXT,
+      voided_at DATETIME,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (shop_id) REFERENCES shops(id) ON DELETE CASCADE,
+      FOREIGN KEY (branch_id) REFERENCES branches(id) ON DELETE CASCADE,
+      FOREIGN KEY (supplier_id) REFERENCES suppliers(id) ON DELETE SET NULL,
+      FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS purchase_items (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      purchase_id INTEGER NOT NULL,
+      shop_id INTEGER NOT NULL,
+      product_id INTEGER,
+      product_name TEXT NOT NULL,
+      hsn_code TEXT,
+      quantity REAL NOT NULL DEFAULT 0,
+      unit_cost REAL NOT NULL DEFAULT 0,
+      discount REAL NOT NULL DEFAULT 0,
+      gst_rate REAL NOT NULL DEFAULT 0,
+      taxable_value REAL NOT NULL DEFAULT 0,
+      cgst_amount REAL NOT NULL DEFAULT 0,
+      sgst_amount REAL NOT NULL DEFAULT 0,
+      igst_amount REAL NOT NULL DEFAULT 0,
+      line_total REAL NOT NULL DEFAULT 0,
+      location_id INTEGER,
+      batch_allocations TEXT,
+      FOREIGN KEY (purchase_id) REFERENCES purchases(id) ON DELETE CASCADE,
+      FOREIGN KEY (shop_id) REFERENCES shops(id) ON DELETE CASCADE,
+      FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE SET NULL,
+      FOREIGN KEY (location_id) REFERENCES locations(id) ON DELETE SET NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_suppliers_shop ON suppliers(shop_id, status);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_suppliers_shop_gstin
+      ON suppliers(shop_id, gstin) WHERE gstin IS NOT NULL AND gstin <> '' AND status <> 'ARCHIVED';
+    CREATE INDEX IF NOT EXISTS idx_purchases_shop ON purchases(shop_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_purchases_supplier ON purchases(supplier_id);
+    CREATE INDEX IF NOT EXISTS idx_purchases_branch ON purchases(branch_id, created_at);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_purchases_shop_no ON purchases(shop_id, purchase_no);
+    CREATE INDEX IF NOT EXISTS idx_purchase_items_purchase ON purchase_items(purchase_id);
+  `);
+
+  // Product-level GST configuration (HSN classification, tax category,
+  // inclusive/exclusive pricing override and effective date)
+  addColumn('products', 'hsn_code', 'TEXT');
+  addColumn('products', 'tax_category', 'TEXT');
+  addColumn('products', 'tax_inclusive', 'INTEGER');
+  addColumn('products', 'gst_effective_from', 'DATE');
+
+  // Branch GST business details (each branch can have its own GSTIN)
+  addColumn('branches', 'legal_name', 'TEXT');
+  addColumn('branches', 'gstin', 'TEXT');
+  addColumn('branches', 'state', 'TEXT');
+  addColumn('branches', 'state_code', 'TEXT');
+  addColumn('branches', 'registered_address', 'TEXT');
+  addColumn('branches', 'gst_registration_type', 'TEXT');
+
+  // Invoice-level GST breakdown + supply snapshot (historical tax preservation)
+  addColumn('invoices', 'supply_type', "TEXT DEFAULT 'INTRA'");
+  addColumn('invoices', 'cgst_total', 'REAL NOT NULL DEFAULT 0');
+  addColumn('invoices', 'sgst_total', 'REAL NOT NULL DEFAULT 0');
+  addColumn('invoices', 'igst_total', 'REAL NOT NULL DEFAULT 0');
+  addColumn('invoices', 'branch_gstin', 'TEXT');
+  addColumn('invoices', 'place_of_supply', 'TEXT');
+
+  // Invoice-item GST/HSN snapshot columns
+  addColumn('invoice_items', 'hsn_code', 'TEXT');
+  addColumn('invoice_items', 'cgst_amount', 'REAL NOT NULL DEFAULT 0');
+  addColumn('invoice_items', 'sgst_amount', 'REAL NOT NULL DEFAULT 0');
+  addColumn('invoice_items', 'igst_amount', 'REAL NOT NULL DEFAULT 0');
+
+  database.exec(`
+    CREATE INDEX IF NOT EXISTS idx_invoice_items_hsn ON invoice_items(hsn_code);
+    CREATE INDEX IF NOT EXISTS idx_invoice_items_rate ON invoice_items(tax_rate);
+    CREATE INDEX IF NOT EXISTS idx_purchases_invoice_no ON purchases(supplier_invoice_no);
+  `);
 }
 
 export default db;

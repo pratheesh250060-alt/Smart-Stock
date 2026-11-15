@@ -31,6 +31,9 @@ import BillingView from './views/BillingView';
 import BillingHistoryView from './views/BillingHistoryView';
 import CustomersView from './views/CustomersView';
 import BranchesView from './views/BranchesView';
+import SuppliersView from './views/SuppliersView';
+import PurchasesView from './views/PurchasesView';
+import GSTReportsView from './views/GSTReportsView';
 
 function AppContent() {
   const { user, token, loading, currentShop, allShops } = useAuth();
@@ -237,6 +240,18 @@ function AppContent() {
 
           {activeView === 'BRANCHES' && (
             <BranchesView />
+          )}
+
+          {activeView === 'SUPPLIERS' && (
+            <SuppliersView />
+          )}
+
+          {activeView === 'PURCHASES' && (
+            <PurchasesView />
+          )}
+
+          {activeView === 'GST_REPORTS' && (
+            <GSTReportsView />
           )}
         </main>
 

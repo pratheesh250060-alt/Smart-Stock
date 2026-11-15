@@ -14,6 +14,7 @@ export default function EditProductModal({ isOpen, product, onClose, onSaved }) 
   const [form, setForm] = useState({
     name: '', brand: '', categoryId: '', variant: '', sku: '', barcode: '',
     purchasePrice: '0', sellingPrice: '0', minStockLevel: '0', gstRate: '0',
+    hsnCode: '', taxCategory: '', taxInclusive: 'DEFAULT', gstEffectiveFrom: '',
     defaultLocationId: '', quantity: '0', expiryDate: ''
   });
   const [shopSpecificFields, setShopSpecificFields] = useState({});
@@ -34,6 +35,12 @@ export default function EditProductModal({ isOpen, product, onClose, onSaved }) 
       sellingPrice: String(product.selling_price ?? 0),
       minStockLevel: String(product.min_stock_level ?? 0),
       gstRate: String(product.gst_rate ?? 0),
+      hsnCode: product.hsn_code || '',
+      taxCategory: product.tax_category || '',
+      taxInclusive: product.tax_inclusive === null || product.tax_inclusive === undefined
+        ? 'DEFAULT'
+        : (Number(product.tax_inclusive) === 1 ? 'INCLUSIVE' : 'EXCLUSIVE'),
+      gstEffectiveFrom: product.gst_effective_from ? String(product.gst_effective_from).slice(0, 10) : '',
       defaultLocationId: product.default_location_id ? String(product.default_location_id) : '',
       quantity: String(product.current_stock ?? 0),
       expiryDate: ''
@@ -73,6 +80,12 @@ export default function EditProductModal({ isOpen, product, onClose, onSaved }) 
             sellingPrice: String(detailRes.product.selling_price ?? 0),
             minStockLevel: String(detailRes.product.min_stock_level ?? 0),
             gstRate: String(detailRes.product.gst_rate ?? 0),
+            hsnCode: detailRes.product.hsn_code || '',
+            taxCategory: detailRes.product.tax_category || '',
+            taxInclusive: detailRes.product.tax_inclusive === null || detailRes.product.tax_inclusive === undefined
+              ? 'DEFAULT'
+              : (Number(detailRes.product.tax_inclusive) === 1 ? 'INCLUSIVE' : 'EXCLUSIVE'),
+            gstEffectiveFrom: detailRes.product.gst_effective_from ? String(detailRes.product.gst_effective_from).slice(0, 10) : '',
             defaultLocationId: detailRes.product.default_location_id ? String(detailRes.product.default_location_id) : '',
             quantity: String(detailRes.product.current_stock ?? 0)
           }));
@@ -113,6 +126,10 @@ export default function EditProductModal({ isOpen, product, onClose, onSaved }) 
         sellingPrice: Number(form.sellingPrice) || 0,
         minStockLevel: Number(form.minStockLevel) || 0,
         gstRate: Number(form.gstRate) || 0,
+        hsnCode: form.hsnCode || null,
+        taxCategory: form.taxCategory || null,
+        taxInclusive: form.taxInclusive === 'DEFAULT' ? null : (form.taxInclusive === 'INCLUSIVE' ? true : false),
+        gstEffectiveFrom: form.gstEffectiveFrom || null,
         defaultLocationId: form.defaultLocationId ? Number(form.defaultLocationId) : null,
         shopSpecificFields
       };
@@ -249,19 +266,60 @@ export default function EditProductModal({ isOpen, product, onClose, onSaved }) 
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1 uppercase tracking-wider">GST %</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1 uppercase tracking-wider">{t('gst.rate')}</label>
                 <input
-                  type="number" step="0.01" min="0" max="100" value={form.gstRate}
+                  type="number" step="0.01" min="0" max="100" list="edit-gst-rate-options" value={form.gstRate}
                   onChange={(e) => update('gstRate', e.target.value)}
                   className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold"
                 />
-                <p className="text-[10px] text-slate-400 mt-1">Applied during billing (0-100).</p>
+                <datalist id="edit-gst-rate-options">
+                  {[0, 0.25, 1.5, 3, 5, 12, 18, 28, 40].map((r) => <option key={r} value={r} />)}
+                </datalist>
+                <p className="text-[10px] text-slate-400 mt-1">{t('gst.rateHint')}</p>
               </div>
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1 uppercase tracking-wider">{t('products.minStock')} Level</label>
                 <input
                   type="number" min="0" value={form.minStockLevel}
                   onChange={(e) => update('minStockLevel', e.target.value)}
+                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 p-4 bg-slate-50/70 rounded-2xl border border-slate-100">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1 uppercase tracking-wider">{t('gst.hsn')}</label>
+                <input
+                  type="text" value={form.hsnCode}
+                  onChange={(e) => update('hsnCode', e.target.value)}
+                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1 uppercase tracking-wider">{t('gst.taxCategory')}</label>
+                <input
+                  type="text" value={form.taxCategory}
+                  onChange={(e) => update('taxCategory', e.target.value)}
+                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1 uppercase tracking-wider">{t('gst.pricingMode')}</label>
+                <select
+                  value={form.taxInclusive} onChange={(e) => update('taxInclusive', e.target.value)}
+                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium"
+                >
+                  <option value="DEFAULT">{t('gst.useShopDefault')}</option>
+                  <option value="EXCLUSIVE">{t('gst.taxExclusive')}</option>
+                  <option value="INCLUSIVE">{t('gst.taxInclusive')}</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1 uppercase tracking-wider">{t('gst.effectiveFrom')}</label>
+                <input
+                  type="date" value={form.gstEffectiveFrom}
+                  onChange={(e) => update('gstEffectiveFrom', e.target.value)}
                   className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs"
                 />
               </div>

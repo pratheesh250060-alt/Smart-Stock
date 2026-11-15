@@ -32,3 +32,12 @@ export function nextInvoiceNumber(database, shopId) {
   const next = Number(row.n) + 1;
   return `INV-${String(next).padStart(5, '0')}`;
 }
+
+export function nextPurchaseNumber(database, shopId) {
+  const row = database.prepare(`
+    SELECT COALESCE(MAX(CAST(SUBSTR(purchase_no, 5) AS INTEGER)), 0) AS n
+    FROM purchases WHERE shop_id = ? AND purchase_no LIKE 'PUR-%'
+  `).get(shopId);
+  const next = Number(row.n) + 1;
+  return `PUR-${String(next).padStart(5, '0')}`;
+}

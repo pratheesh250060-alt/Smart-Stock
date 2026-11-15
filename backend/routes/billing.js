@@ -33,7 +33,7 @@ router.get('/pos/products', authenticateToken, requireShopAccess('view_inventory
 
     let query = `
       SELECT p.id, p.product_code, p.name, p.brand, p.variant, p.sku, p.barcode,
-        p.selling_price, p.purchase_price, p.gst_rate,
+        p.selling_price, p.purchase_price, p.gst_rate, p.hsn_code,
         c.name AS category_name,
         COALESCE((SELECT SUM(i.quantity) FROM inventory_levels i WHERE i.product_id = p.id), 0) AS current_stock
       FROM products p
@@ -245,8 +245,15 @@ router.post('/invoices', authenticateToken, requireShopAccess('stock_out'), (req
       customerId,
       orderDiscount = 0,
       paymentMethod = 'CASH',
-      notes
+      notes,
+      supplyType: requestedSupplyType
     } = req.body;
+
+    // ---- Supply type: intra-state (CGST+SGST) vs inter-state (IGST) ----
+    const supplyType = String(requestedSupplyType || 'INTRA').toUpperCase();
+    if (!['INTRA', 'INTER'].includes(supplyType)) {
+      return res.status(400).json({ error: 'Supply type must be INTRA or INTER' });
+    }
 
     // ---- Validate payment method ----
     const method = String(paymentMethod).toUpperCase();
@@ -374,8 +381,13 @@ router.post('/invoices', authenticateToken, requireShopAccess('stock_out'), (req
         ? Number(product.gst_rate)
         : defaultTaxRate;
 
+      // Per-product pricing mode: product override falls back to shop default
+      const lineTaxInclusive = product.tax_inclusive === null || product.tax_inclusive === undefined
+        ? taxInclusive
+        : Number(product.tax_inclusive) === 1;
+
       let taxableValue, taxAmount, lineTotal;
-      if (taxInclusive) {
+      if (lineTaxInclusive) {
         lineTotal = netAfterDiscount;
         taxableValue = round2(lineTotal / (1 + taxRate / 100));
         taxAmount = round2(lineTotal - taxableValue);
@@ -384,6 +396,11 @@ router.post('/invoices', authenticateToken, requireShopAccess('stock_out'), (req
         taxAmount = round2(taxableValue * taxRate / 100);
         lineTotal = round2(taxableValue + taxAmount);
       }
+
+      // Component split: intra-state = CGST+SGST halves, inter-state = IGST
+      const cgstAmount = supplyType === 'INTER' ? 0 : round2(taxAmount / 2);
+      const sgstAmount = supplyType === 'INTER' ? 0 : round2(taxAmount - cgstAmount);
+      const igstAmount = supplyType === 'INTER' ? taxAmount : 0;
 
       preparedItems.push({
         product,
@@ -395,7 +412,11 @@ router.post('/invoices', authenticateToken, requireShopAccess('stock_out'), (req
         tax_rate: taxRate,
         taxable_value: taxableValue,
         tax_amount: taxAmount,
-        line_total: lineTotal
+        cgst_amount: cgstAmount,
+        sgst_amount: sgstAmount,
+        igst_amount: igstAmount,
+        line_total: lineTotal,
+        hsn_code: product.hsn_code || null
       });
     }
 
@@ -403,6 +424,9 @@ router.post('/invoices', authenticateToken, requireShopAccess('stock_out'), (req
     const lineDiscountTotal = round2(preparedItems.reduce((s, p) => s + p.discount, 0));
     const discountTotal = round2(lineDiscountTotal + Math.min(orderDiscountNum, subtotal - lineDiscountTotal));
     const taxTotal = round2(preparedItems.reduce((s, p) => s + p.tax_amount, 0));
+    const cgstTotal = round2(preparedItems.reduce((s, p) => s + p.cgst_amount, 0));
+    const sgstTotal = round2(preparedItems.reduce((s, p) => s + p.sgst_amount, 0));
+    const igstTotal = round2(preparedItems.reduce((s, p) => s + p.igst_amount, 0));
     const grandTotal = round2(Math.max(0, preparedItems.reduce((s, p) => s + p.line_total, 0) - Math.min(orderDiscountNum, subtotal - lineDiscountTotal)));
 
     // ---- Execute atomically ----
@@ -423,8 +447,9 @@ router.post('/invoices', authenticateToken, requireShopAccess('stock_out'), (req
         INSERT INTO invoices (
           shop_id, branch_id, invoice_no, customer_id, customer_name, customer_mobile,
           subtotal, discount_total, tax_total, grand_total, tax_inclusive,
-          payment_method, payment_status, notes, created_by
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PAID', ?, ?)
+          payment_method, payment_status, notes, created_by,
+          supply_type, cgst_total, sgst_total, igst_total, branch_gstin, place_of_supply
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PAID', ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         shopId,
         branch.id,
@@ -439,7 +464,13 @@ router.post('/invoices', authenticateToken, requireShopAccess('stock_out'), (req
         taxInclusive ? 1 : 0,
         method,
         notes ? String(notes).trim() : null,
-        req.user.id
+        req.user.id,
+        supplyType,
+        cgstTotal,
+        sgstTotal,
+        igstTotal,
+        branch.gstin || null,
+        branch.state || (branch.state_code ? `State code ${branch.state_code}` : null)
       );
       invoiceId = result.lastInsertRowid;
 
@@ -473,8 +504,9 @@ router.post('/invoices', authenticateToken, requireShopAccess('stock_out'), (req
           INSERT INTO invoice_items (
             invoice_id, shop_id, product_id, product_name, product_code, brand, variant,
             unit_price, quantity, discount, tax_rate, taxable_value, tax_amount,
-            line_total, location_id, batch_allocations
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            line_total, location_id, batch_allocations, hsn_code,
+            cgst_amount, sgst_amount, igst_amount
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `).run(
           invoiceId,
           shopId,
@@ -491,7 +523,11 @@ router.post('/invoices', authenticateToken, requireShopAccess('stock_out'), (req
           line.tax_amount,
           line.line_total,
           line.location_id,
-          JSON.stringify(allocations)
+          JSON.stringify(allocations),
+          line.hsn_code,
+          line.cgst_amount,
+          line.sgst_amount,
+          line.igst_amount
         );
 
         // Deduct from the branch/location inventory

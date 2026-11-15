@@ -204,6 +204,10 @@ router.post('/', authenticateToken, requireShopAccess('add_products'), (req, res
       minStockLevel = 5,
       defaultLocationId,
       gstRate = 0,
+      hsnCode,
+      taxCategory,
+      taxInclusive,
+      gstEffectiveFrom,
       shopSpecificFields = {}
     } = req.body;
 
@@ -246,12 +250,19 @@ router.post('/', authenticateToken, requireShopAccess('add_products'), (req, res
     const productCode = nextProductCode(shopId);
     const autoSku = cleanSku || `${productCode}-${name.substring(0, 3).toUpperCase()}`;
 
+    const cleanHsn = hsnCode ? String(hsnCode).trim() : null;
+    if (cleanHsn && !/^[0-9]{2,8}$/.test(cleanHsn)) {
+      return res.status(400).json({ error: 'HSN code must be 2 to 8 digits' });
+    }
+    const cleanTaxCategory = taxCategory ? String(taxCategory).trim() : null;
+    const cleanGstEffectiveFrom = gstEffectiveFrom ? String(gstEffectiveFrom).trim() : null;
+
     const result = db.prepare(`
       INSERT INTO products (
         product_code, shop_id, category_id, name, brand, variant, sku, barcode,
         purchase_price, selling_price, min_stock_level, default_location_id,
-        gst_rate, shop_specific_fields
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        gst_rate, hsn_code, tax_category, tax_inclusive, gst_effective_from, shop_specific_fields
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       productCode,
       shopId,
@@ -266,6 +277,10 @@ router.post('/', authenticateToken, requireShopAccess('add_products'), (req, res
       Number(minStockLevel) || 0,
       defaultLocationId || null,
       Number(gstRate) || 0,
+      cleanHsn,
+      cleanTaxCategory,
+      taxInclusive === undefined || taxInclusive === null || taxInclusive === '' ? null : (taxInclusive === true || taxInclusive === 'true' || taxInclusive === 1 || taxInclusive === 'INCLUSIVE' ? 1 : 0),
+      cleanGstEffectiveFrom,
       JSON.stringify(shopSpecificFields || {})
     );
 
@@ -315,6 +330,10 @@ router.put('/:id', authenticateToken, requireShopAccess('add_products'), (req, r
       minStockLevel,
       defaultLocationId,
       gstRate,
+      hsnCode,
+      taxCategory,
+      taxInclusive,
+      gstEffectiveFrom,
       shopSpecificFields,
       quantity,
       expiryDate
@@ -337,6 +356,10 @@ router.put('/:id', authenticateToken, requireShopAccess('add_products'), (req, r
 
     if (gstRate !== undefined && (Number(gstRate) < 0 || Number(gstRate) > 100)) {
       return res.status(400).json({ error: 'GST rate must be between 0 and 100' });
+    }
+
+    if (hsnCode !== undefined && hsnCode !== null && hsnCode !== '' && !/^[0-9]{2,8}$/.test(String(hsnCode).trim())) {
+      return res.status(400).json({ error: 'HSN code must be 2 to 8 digits' });
     }
 
     if (categoryId !== undefined && categoryId !== null && categoryId !== '' && !validateCategory(shopId, categoryId)) {
@@ -388,6 +411,10 @@ router.put('/:id', authenticateToken, requireShopAccess('add_products'), (req, r
               min_stock_level = ?,
               default_location_id = ?,
               gst_rate = ?,
+              hsn_code = ?,
+              tax_category = ?,
+              tax_inclusive = ?,
+              gst_effective_from = ?,
               shop_specific_fields = ?,
               updated_at = CURRENT_TIMESTAMP
           WHERE id = ? AND shop_id = ?
@@ -403,6 +430,12 @@ router.put('/:id', authenticateToken, requireShopAccess('add_products'), (req, r
           minStockLevel !== undefined ? Number(minStockLevel) : current.min_stock_level,
           nextLocationId,
           gstRate !== undefined ? Number(gstRate) || 0 : current.gst_rate,
+          hsnCode !== undefined ? (hsnCode ? String(hsnCode).trim() : null) : current.hsn_code,
+          taxCategory !== undefined ? (taxCategory ? String(taxCategory).trim() : null) : current.tax_category,
+          taxInclusive !== undefined
+            ? (taxInclusive === null || taxInclusive === '' ? null : (taxInclusive === true || taxInclusive === 'true' || taxInclusive === 1 || taxInclusive === 'INCLUSIVE' ? 1 : 0))
+            : current.tax_inclusive,
+          gstEffectiveFrom !== undefined ? (gstEffectiveFrom ? String(gstEffectiveFrom).trim() : null) : current.gst_effective_from,
           shopSpecificFields !== undefined ? JSON.stringify(shopSpecificFields || {}) : current.shop_specific_fields,
           productId,
           shopId

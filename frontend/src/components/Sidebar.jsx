@@ -5,7 +5,7 @@ import {
   MapPin, Layers, DollarSign, Bell, BarChart3, Users, Settings,
   ChevronDown, ChevronRight, ArrowDownLeft, ArrowUpRight, ArrowRightLeft,
   RotateCcw, History, Sparkles, SlidersHorizontal, HardDriveDownload, Brain,
-  ShoppingCart, ReceiptText, UserRound, Building
+  ShoppingCart, ReceiptText, UserRound, Building, Truck, PackagePlus, FileSpreadsheet
 } from 'lucide-react';
 
 export default function Sidebar({ activeView, onNavigate }) {
@@ -171,7 +171,7 @@ export default function Sidebar({ activeView, onNavigate }) {
         </div>
 
         {/* BILLING / POS GROUP */}
-        {(isOwner || can('stock_out') || can('manage_customers')) && (
+        {(isOwner || can('stock_out') || can('manage_customers') || can('stock_in')) && (
           <div>
             <button
               onClick={() => setBillingOpen(!billingOpen)}
@@ -203,6 +203,18 @@ export default function Sidebar({ activeView, onNavigate }) {
                     <span>{t('nav.customers')}</span>
                   </div>
                 )}
+                {(isOwner || can('stock_in')) && (
+                  <div onClick={() => onNavigate('SUPPLIERS')} className={subItemClass('SUPPLIERS')}>
+                    <Truck className="w-3 h-3 text-slate-400" />
+                    <span>{t('nav.suppliers')}</span>
+                  </div>
+                )}
+                {(isOwner || can('stock_in')) && (
+                  <div onClick={() => onNavigate('PURCHASES')} className={subItemClass('PURCHASES')}>
+                    <PackagePlus className="w-3 h-3 text-slate-400" />
+                    <span>{t('nav.purchases')}</span>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -224,6 +236,13 @@ export default function Sidebar({ activeView, onNavigate }) {
           <div onClick={() => onNavigate('REPORTS')} className={navItemClass('REPORTS')}>
             <BarChart3 className="w-4 h-4 flex-shrink-0 text-cyan-600" />
             <span>{t('nav.reports')}</span>
+          </div>
+        )}
+
+        {can('view_reports') && (
+          <div onClick={() => onNavigate('GST_REPORTS')} className={navItemClass('GST_REPORTS')}>
+            <FileSpreadsheet className="w-4 h-4 flex-shrink-0 text-teal-700" />
+            <span>{t('nav.gstReports')}</span>
           </div>
         )}
 

@@ -22,6 +22,9 @@ import aiRoutes from './routes/ai.js';
 import branchesRoutes from './routes/branches.js';
 import customersRoutes from './routes/customers.js';
 import billingRoutes from './routes/billing.js';
+import suppliersRoutes from './routes/suppliers.js';
+import purchasesRoutes from './routes/purchases.js';
+import gstReportsRoutes from './routes/gst-reports.js';
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -91,6 +94,9 @@ app.use('/api/ai', aiRoutes);
 app.use('/api/branches', branchesRoutes);
 app.use('/api/customers', customersRoutes);
 app.use('/api/billing', billingRoutes);
+app.use('/api/suppliers', suppliersRoutes);
+app.use('/api/purchases', purchasesRoutes);
+app.use('/api/reports/gst', gstReportsRoutes);
 
 // Serve static frontend in production
 import path from 'path';
