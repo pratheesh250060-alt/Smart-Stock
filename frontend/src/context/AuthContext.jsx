@@ -97,8 +97,12 @@ export function AuthProvider({ children }) {
     }
   }, [currentShop]);
 
-  const login = async (email, password) => {
-    const data = await apiRequest('/auth/login', 'POST', { email, password });
+  const login = async (identifier, password) => {
+    const data = await apiRequest('/auth/login', 'POST', {
+      identifier,
+      email: identifier,
+      password
+    });
     localStorage.setItem('smartstock_token', data.token);
     setToken(data.token);
     setUser(data.user);
@@ -141,6 +145,9 @@ export function AuthProvider({ children }) {
     if (!currentShop || isOwner) return null;
     const staffRec = staffShops.find(s => s.id === currentShop.id);
     if (!staffRec) return {};
+    if (staffRec.permissions && typeof staffRec.permissions === 'object') {
+      return staffRec.permissions;
+    }
     try {
       return JSON.parse(staffRec.permissions_json || '{}');
     } catch {
@@ -154,6 +161,34 @@ export function AuthProvider({ children }) {
     return !!perms?.[permission];
   };
 
+  const LEVEL_VALUES = { NONE: 0, VIEW: 1, ADD: 2, EDIT: 3, FULL: 4 };
+
+  const normalizeLevel = (value) => {
+    if (typeof value === 'number') {
+      return ['NONE', 'VIEW', 'ADD', 'EDIT', 'FULL'][Math.max(0, Math.min(4, value))];
+    }
+    const key = String(value || 'NONE').trim().toUpperCase().replace(/[\s-]+/g, '_');
+    const aliases = {
+      NO_ACCESS: 'NONE', NOACCESS: 'NONE', NA: 'NONE', 'N/A': 'NONE',
+      VIEW_ONLY: 'VIEW', READ: 'VIEW', CREATE: 'ADD', UPDATE: 'EDIT',
+      FULL_ACCESS: 'FULL', MANAGE: 'FULL', ALL: 'FULL'
+    };
+    return aliases[key] || key;
+  };
+
+  const moduleLevel = (moduleKey) => {
+    if (isOwner) return 'FULL';
+    const perms = getStaffPermissions();
+    return normalizeLevel(perms?.modules?.[moduleKey] || 'NONE');
+  };
+
+  const canModule = (moduleKey, minimumLevel = 'VIEW') => {
+    if (isOwner) return true;
+    const actual = LEVEL_VALUES[moduleLevel(moduleKey)] || 0;
+    const required = LEVEL_VALUES[normalizeLevel(minimumLevel)] || 0;
+    return actual >= required;
+  };
+
   return (
     <AuthContext.Provider value={{
       user,
@@ -165,6 +200,8 @@ export function AuthProvider({ children }) {
       currentShop,
       isOwner,
       can,
+      canModule,
+      moduleLevel,
       login,
       register,
       logout,

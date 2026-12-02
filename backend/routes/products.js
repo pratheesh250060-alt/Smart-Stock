@@ -38,7 +38,7 @@ function validateLocation(shopId, locationId) {
 }
 
 // List Products with search, category filter, low-stock filter
-router.get('/', authenticateToken, requireShopAccess('view_inventory'), (req, res) => {
+router.get('/', authenticateToken, requireShopAccess('products:view'), (req, res) => {
   try {
     const shopId = req.shop.id;
     const { categoryId, lowStockOnly, search } = req.query;
@@ -86,7 +86,7 @@ router.get('/', authenticateToken, requireShopAccess('view_inventory'), (req, re
 });
 
 // Lookup product by Barcode or SKU or Product Code (for scanner)
-router.get('/lookup/:code', authenticateToken, requireShopAccess('view_inventory'), (req, res) => {
+router.get('/lookup/:code', authenticateToken, requireShopAccess('products:view'), (req, res) => {
   try {
     const shopId = req.shop.id;
     const code = req.params.code.trim();
@@ -129,7 +129,7 @@ router.get('/lookup/:code', authenticateToken, requireShopAccess('view_inventory
 });
 
 // Get Single Product Details with Batches, Price History, and Location breakdown
-router.get('/:id', authenticateToken, requireShopAccess('view_inventory'), (req, res) => {
+router.get('/:id', authenticateToken, requireShopAccess('products:view'), (req, res) => {
   try {
     const shopId = req.shop.id;
     const productId = req.params.id;
@@ -189,7 +189,7 @@ router.get('/:id', authenticateToken, requireShopAccess('view_inventory'), (req,
 });
 
 // Step 7: Add Product (Sets initial stock to 0 as required)
-router.post('/', authenticateToken, requireShopAccess('add_products'), (req, res) => {
+router.post('/', authenticateToken, requireShopAccess('products:add'), (req, res) => {
   try {
     const shopId = req.shop.id;
     const {
@@ -314,7 +314,7 @@ router.post('/', authenticateToken, requireShopAccess('add_products'), (req, res
 });
 
 // Update Product (master fields, prices, stock quantity and batch expiry)
-router.put('/:id', authenticateToken, requireShopAccess('add_products'), (req, res) => {
+router.put('/:id', authenticateToken, requireShopAccess('products:edit'), (req, res) => {
   try {
     const productId = req.params.id;
     const shopId = req.shop.id;
@@ -530,7 +530,7 @@ router.put('/:id', authenticateToken, requireShopAccess('add_products'), (req, r
 // stock is zero across every location and batch. If transaction history
 // exists, the product is archived (never hard-deleted) so invoices, reports
 // and audits keep their historical product information intact.
-router.delete('/:id', authenticateToken, requireShopAccess('add_products'), (req, res) => {
+router.delete('/:id', authenticateToken, requireShopAccess('products:full'), (req, res) => {
   try {
     const productId = req.params.id;
     const shopId = req.shop.id;

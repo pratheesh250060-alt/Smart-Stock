@@ -29,14 +29,45 @@ import ImportInventoryView from './views/ImportInventoryView';
 import QRManagementView from './views/QRManagementView';
 import BillingView from './views/BillingView';
 import BillingHistoryView from './views/BillingHistoryView';
+import SelfScanVerificationView from './views/SelfScanVerificationView';
 import CustomersView from './views/CustomersView';
 import BranchesView from './views/BranchesView';
 import SuppliersView from './views/SuppliersView';
 import PurchasesView from './views/PurchasesView';
 import GSTReportsView from './views/GSTReportsView';
 
+const VIEW_PERMISSIONS = {
+  DASHBOARD: ['dashboard', 'view'],
+  PRODUCTS: ['products', 'view'],
+  STOCK_IN: ['inventory', 'add'],
+  STOCK_OUT: ['inventory', 'edit'],
+  TRANSFER: ['inventory', 'edit'],
+  RETURNS_ADJUST: ['inventory', 'edit'],
+  HISTORY: ['inventory', 'view'],
+  LOCATIONS: ['locations', 'view'],
+  AI_SHELF: ['locations', 'add'],
+  CATEGORIES: ['products', 'view'],
+  BATCHES: ['batches', 'view'],
+  PRICING: ['products', 'view'],
+  ALERTS: ['expiry', 'view'],
+  REPORTS: ['reports', 'view'],
+  AI_ANALYTICS: ['ai', 'view'],
+  STAFF: ['staff', 'view'],
+  SETTINGS: ['settings', 'view'],
+  IMPORT_INVENTORY: ['products', 'add'],
+  QR_MANAGEMENT: ['products', 'view'],
+  POS: ['billing', 'add'],
+  BILLING_HISTORY: ['billing', 'view'],
+  SELF_SCAN: ['billing', 'edit'],
+  CUSTOMERS: ['customers', 'view'],
+  BRANCHES: ['settings', 'view'],
+  SUPPLIERS: ['products', 'view'],
+  PURCHASES: ['inventory', 'view'],
+  GST_REPORTS: ['reports', 'view']
+};
+
 function AppContent() {
-  const { user, token, loading, currentShop, allShops } = useAuth();
+  const { user, token, loading, currentShop, canModule } = useAuth();
   const [activeView, setActiveView] = useState('DASHBOARD');
   const [isScannerOpen, setIsScannerOpen] = useState(false);
   const [isAddProductModalOpen, setIsAddProductModalOpen] = useState(false);
@@ -68,6 +99,13 @@ function AppContent() {
     );
   }
 
+  const canAccessView = (viewName) => {
+    const required = VIEW_PERMISSIONS[viewName];
+    if (!required) return true;
+    return canModule(required[0], required[1]);
+  };
+  const view = canAccessView(activeView) ? activeView : 'DASHBOARD';
+
   // Handlers for Scanner Action triggers
   const handleScannerAction = (action, item) => {
     setSelectedProductForAction(item);
@@ -87,12 +125,12 @@ function AppContent() {
       
       {/* Step 14: Left Navigation Sidebar */}
       <Sidebar 
-        activeView={activeView} 
-        onNavigate={(view) => {
-          if (view === 'ADD_PRODUCT') {
+        activeView={view} 
+        onNavigate={(nextView) => {
+          if (nextView === 'ADD_PRODUCT') {
             setIsAddProductModalOpen(true);
-          } else {
-            setActiveView(view);
+          } else if (canAccessView(nextView)) {
+            setActiveView(nextView);
           }
         }} 
       />
@@ -102,21 +140,23 @@ function AppContent() {
         
         {/* Top Header */}
         <Header 
-          activeView={activeView}
-          onNavigate={(view) => setActiveView(view)}
+          activeView={view}
+          onNavigate={(nextView) => {
+            if (canAccessView(nextView)) setActiveView(nextView);
+          }}
           onOpenScanner={() => setIsScannerOpen(true)}
         />
 
         {/* Scrollable View Container */}
         <main className="flex-1 overflow-y-auto">
-          {activeView === 'DASHBOARD' && (
+          {view === 'DASHBOARD' && (
             <DashboardView 
               onNavigate={(view) => setActiveView(view)}
               onOpenScanner={() => setIsScannerOpen(true)}
             />
           )}
 
-          {activeView === 'PRODUCTS' && (
+          {view === 'PRODUCTS' && (
             <ProductsView 
               onNavigate={(view) => setActiveView(view)}
               onTriggerStockIn={(prod) => {
@@ -130,7 +170,7 @@ function AppContent() {
             />
           )}
 
-          {activeView === 'STOCK_IN' && (
+          {view === 'STOCK_IN' && (
             <StockInView 
               preselectedProduct={selectedProductForAction}
               onComplete={() => setActiveView('PRODUCTS')}
@@ -138,7 +178,7 @@ function AppContent() {
             />
           )}
 
-          {activeView === 'STOCK_OUT' && (
+          {view === 'STOCK_OUT' && (
             <StockOutView 
               preselectedProduct={selectedProductForAction}
               onComplete={() => setActiveView('PRODUCTS')}
@@ -146,7 +186,7 @@ function AppContent() {
             />
           )}
 
-          {activeView === 'TRANSFER' && (
+          {view === 'TRANSFER' && (
             <TransferView 
               preselectedProduct={selectedProductForAction}
               onComplete={() => setActiveView('LOCATIONS')}
@@ -154,41 +194,41 @@ function AppContent() {
             />
           )}
 
-          {activeView === 'RETURNS_ADJUST' && (
+          {view === 'RETURNS_ADJUST' && (
             <ReturnsAdjustView 
               onComplete={() => setActiveView('HISTORY')}
             />
           )}
 
-          {activeView === 'HISTORY' && (
+          {view === 'HISTORY' && (
             <InventoryHistoryView />
           )}
 
-          {activeView === 'LOCATIONS' && (
+          {view === 'LOCATIONS' && (
             <LocationsView 
               onNavigateToAiShelf={() => setActiveView('AI_SHELF')}
             />
           )}
 
-          {activeView === 'AI_SHELF' && (
+          {view === 'AI_SHELF' && (
             <AIShelfView 
               onSetupComplete={() => setActiveView('LOCATIONS')}
             />
           )}
 
-          {activeView === 'CATEGORIES' && (
+          {view === 'CATEGORIES' && (
             <CategoriesView />
           )}
 
-          {activeView === 'BATCHES' && (
+          {view === 'BATCHES' && (
             <BatchesView />
           )}
 
-          {activeView === 'PRICING' && (
+          {view === 'PRICING' && (
             <PricingView />
           )}
 
-          {activeView === 'ALERTS' && (
+          {view === 'ALERTS' && (
             <AlertsView 
               onTriggerStockIn={(p) => {
                 setSelectedProductForAction(p);
@@ -200,57 +240,61 @@ function AppContent() {
             />
           )}
 
-          {activeView === 'REPORTS' && (
+          {view === 'REPORTS' && (
             <ReportsView />
           )}
 
-          {activeView === 'AI_ANALYTICS' && (
+          {view === 'AI_ANALYTICS' && (
             <AIAnalyticsView />
           )}
 
-          {activeView === 'STAFF' && (
+          {view === 'STAFF' && (
             <StaffView />
           )}
 
-          {activeView === 'SETTINGS' && (
+          {view === 'SETTINGS' && (
             <SettingsView />
           )}
 
-          {activeView === 'IMPORT_INVENTORY' && (
+          {view === 'IMPORT_INVENTORY' && (
             <ImportInventoryView 
               onImportComplete={() => setActiveView('PRODUCTS')}
             />
           )}
 
-          {activeView === 'QR_MANAGEMENT' && (
+          {view === 'QR_MANAGEMENT' && (
             <QRManagementView />
           )}
 
-          {activeView === 'POS' && (
+          {view === 'POS' && (
             <BillingView />
           )}
 
-          {activeView === 'BILLING_HISTORY' && (
+          {view === 'BILLING_HISTORY' && (
             <BillingHistoryView />
           )}
 
-          {activeView === 'CUSTOMERS' && (
+          {view === 'SELF_SCAN' && (
+            <SelfScanVerificationView />
+          )}
+
+          {view === 'CUSTOMERS' && (
             <CustomersView />
           )}
 
-          {activeView === 'BRANCHES' && (
+          {view === 'BRANCHES' && (
             <BranchesView />
           )}
 
-          {activeView === 'SUPPLIERS' && (
+          {view === 'SUPPLIERS' && (
             <SuppliersView />
           )}
 
-          {activeView === 'PURCHASES' && (
+          {view === 'PURCHASES' && (
             <PurchasesView />
           )}
 
-          {activeView === 'GST_REPORTS' && (
+          {view === 'GST_REPORTS' && (
             <GSTReportsView />
           )}
         </main>

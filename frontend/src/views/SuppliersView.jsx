@@ -34,9 +34,11 @@ const SUPPLIER_STATES = [
 ];
 
 export default function SuppliersView() {
-  const { currentShop, can, t } = useAuth();
+  const { currentShop, canModule, t } = useAuth();
   const currency = currentShop?.currency || 'INR (₹)';
-  const canManage = can('add_products');
+  const canAdd = canModule('products', 'add');
+  const canEdit = canModule('products', 'edit');
+  const canDelete = canModule('products', 'full');
 
   const [suppliers, setSuppliers] = useState([]);
   const [branches, setBranches] = useState([]);
@@ -149,7 +151,7 @@ export default function SuppliersView() {
           <h2 className="text-2xl font-black text-slate-900 tracking-tight">{t('supplier.title')}</h2>
           <p className="text-xs text-slate-500 mt-0.5">{t('supplier.subtitle')}</p>
         </div>
-        {canManage && (
+        {canAdd && (
           <button onClick={() => setForm({ ...emptyForm })} className="flex items-center gap-2 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-md shadow-emerald-600/20 transition active:scale-95">
             <Plus className="w-4 h-4" /> {t('supplier.add')}
           </button>
@@ -220,23 +222,21 @@ export default function SuppliersView() {
                     <td className="px-4 py-2.5 text-right">{s.purchase_count ?? 0}</td>
                     <td className="px-4 py-2.5 text-right font-black">{formatMoney(s.total_purchased ?? 0, currency)}</td>
                     <td className="px-4 py-2.5 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
-                      {canManage && (
-                        <>
-                          <button
-                            onClick={() => setForm({
-                              id: s.id, name: s.name, companyName: s.company_name || '', mobile: s.mobile || '',
-                              email: s.email || '', address: s.address || '', city: s.city || '',
-                              gstin: s.gstin || '', state: s.state || '', stateCode: s.state_code || '',
-                              pinCode: s.pin_code || '', branchId: s.branch_id ? String(s.branch_id) : '', notes: s.notes || ''
-                            })}
-                            className="p-1.5 text-slate-400 hover:text-blue-600" title={t('common.edit')}
-                          >
-                            <Pencil className="w-4 h-4" />
-                          </button>
-                          {s.status === 'ACTIVE' && (
-                            <button onClick={() => setArchiving(s)} className="p-1.5 text-slate-400 hover:text-rose-600" title={t('supplier.archive')}><Archive className="w-4 h-4" /></button>
-                          )}
-                        </>
+                      {canEdit && (
+                        <button
+                          onClick={() => setForm({
+                            id: s.id, name: s.name, companyName: s.company_name || '', mobile: s.mobile || '',
+                            email: s.email || '', address: s.address || '', city: s.city || '',
+                            gstin: s.gstin || '', state: s.state || '', stateCode: s.state_code || '',
+                            pinCode: s.pin_code || '', branchId: s.branch_id ? String(s.branch_id) : '', notes: s.notes || ''
+                          })}
+                          className="p-1.5 text-slate-400 hover:text-blue-600" title={t('common.edit')}
+                        >
+                          <Pencil className="w-4 h-4" />
+                        </button>
+                      )}
+                      {canDelete && s.status === 'ACTIVE' && (
+                        <button onClick={() => setArchiving(s)} className="p-1.5 text-slate-400 hover:text-rose-600" title={t('supplier.archive')}><Archive className="w-4 h-4" /></button>
                       )}
                     </td>
                   </tr>

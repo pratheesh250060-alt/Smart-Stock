@@ -11,7 +11,7 @@ import EditProductModal from './EditProductModal';
 import QRModal from '../components/QRModal';
 
 export default function ProductsView({ onNavigate, onTriggerStockIn, onTriggerStockOut }) {
-  const { currentShop, can, t } = useAuth();
+  const { currentShop, canModule, t } = useAuth();
   const [products, setProducts] = useState([]);
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -94,7 +94,7 @@ export default function ProductsView({ onNavigate, onTriggerStockIn, onTriggerSt
           <p className="text-xs text-slate-500 mt-0.5">{t('products.subtitle')}</p>
         </div>
 
-        {can('add_products') && (
+        {canModule('products', 'add') && (
           <div className="flex flex-wrap items-center gap-2">
             <button
               onClick={() => setIsAddModalOpen(true)}
@@ -261,7 +261,7 @@ export default function ProductsView({ onNavigate, onTriggerStockIn, onTriggerSt
                           >
                             <QrCode className="w-4 h-4 text-slate-600" />
                           </button>
-                          {can('stock_in') && (
+                          {canModule('inventory', 'add') && (
                             <button
                               onClick={() => onTriggerStockIn && onTriggerStockIn(p)}
                               className="p-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 rounded-lg transition"
@@ -270,7 +270,7 @@ export default function ProductsView({ onNavigate, onTriggerStockIn, onTriggerSt
                               <ArrowDownLeft className="w-4 h-4" />
                             </button>
                           )}
-                          {can('stock_out') && (
+                          {canModule('inventory', 'edit') && (
                             <button
                               onClick={() => onTriggerStockOut && onTriggerStockOut(p)}
                               className="p-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-lg transition"
@@ -279,26 +279,26 @@ export default function ProductsView({ onNavigate, onTriggerStockIn, onTriggerSt
                               <ArrowUpRight className="w-4 h-4" />
                             </button>
                           )}
-                          {can('add_products') && (
-                            <>
-                              <button
-                                onClick={() => setEditingProduct(p)}
-                                className="p-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-lg transition"
-                                title={t('products.edit')}
-                              >
-                                <Pencil className="w-4 h-4" />
-                              </button>
-                              <button
-                                onClick={() => (p.current_stock || 0) > 0 ? undefined : setDeletingProduct(p)}
-                                disabled={(p.current_stock || 0) > 0}
-                                className={`p-1.5 rounded-lg transition ${(p.current_stock || 0) > 0
-                                  ? 'bg-slate-100 text-slate-300 cursor-not-allowed'
-                                  : 'bg-slate-100 hover:bg-rose-100 text-slate-600 hover:text-rose-700'}`}
-                                title={(p.current_stock || 0) > 0 ? t('products.deleteBlocked') : t('products.delete')}
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
-                            </>
+                          {canModule('products', 'edit') && (
+                            <button
+                              onClick={() => setEditingProduct(p)}
+                              className="p-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-lg transition"
+                              title={t('products.edit')}
+                            >
+                              <Pencil className="w-4 h-4" />
+                            </button>
+                          )}
+                          {canModule('products', 'full') && (
+                            <button
+                              onClick={() => (p.current_stock || 0) > 0 ? undefined : setDeletingProduct(p)}
+                              disabled={(p.current_stock || 0) > 0}
+                              className={`p-1.5 rounded-lg transition ${(p.current_stock || 0) > 0
+                                ? 'bg-slate-100 text-slate-300 cursor-not-allowed'
+                                : 'bg-slate-100 hover:bg-rose-100 text-slate-600 hover:text-rose-700'}`}
+                              title={(p.current_stock || 0) > 0 ? t('products.deleteBlocked') : t('products.delete')}
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
                           )}
                         </div>
                       </td>

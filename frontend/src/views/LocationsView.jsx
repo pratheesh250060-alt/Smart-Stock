@@ -8,7 +8,7 @@ import {
 import QRModal from '../components/QRModal';
 
 export default function LocationsView({ onNavigateToAiShelf }) {
-  const { currentShop, can } = useAuth();
+  const { currentShop, canModule } = useAuth();
 
   const [sections, setSections] = useState([]);
   const [unassignedLocations, setUnassignedLocations] = useState([]);
@@ -150,7 +150,7 @@ export default function LocationsView({ onNavigateToAiShelf }) {
             <span>AI Shelf Setup</span>
           </button>
 
-          {can('add_locations') && (
+          {canModule('locations', 'add') && (
             <>
               <button
                 onClick={() => setIsSectionModalOpen(true)}
@@ -239,7 +239,7 @@ export default function LocationsView({ onNavigateToAiShelf }) {
 
                 <div className="flex items-center gap-2 text-xs text-slate-500 font-medium">
                   {sec.locations?.length || 0} Storage Shelves
-                  {can('add_locations') && (
+                  {canModule('locations', 'full') && (
                     <button
                       onClick={() => setDeleting({ type: 'section', id: sec.id, name: sec.name, extra: `${sec.locations?.length || 0} shelf(s) will become unassigned` })}
                       className="p-1.5 bg-white border border-slate-200 rounded-lg hover:bg-rose-50 hover:border-rose-200 text-slate-400 hover:text-rose-600 transition"
@@ -273,7 +273,7 @@ export default function LocationsView({ onNavigateToAiShelf }) {
                           </div>
 
                           <div className="flex items-center gap-1">
-                            {can('add_locations') && (
+                            {canModule('locations', 'full') && (
                               <button
                                 onClick={() => setDeleting({ type: 'location', id: loc.id, name: loc.name, extra: `${loc.code} · ${loc.type}` })}
                                 className="p-1.5 bg-white border border-slate-200 rounded-lg hover:bg-rose-50 hover:border-rose-200 text-slate-400 hover:text-rose-600 transition"

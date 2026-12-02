@@ -42,7 +42,7 @@ function commonFilters(query, rateColumn = 'it.tax_rate') {
 // ---------- SALES GST ----------
 // Rate-wise sales GST summary + taxable/exempt split. Uses invoice_items
 // snapshots, so later product GST changes never affect historical reports.
-router.get('/sales', authenticateToken, requireShopAccess('view_reports'), (req, res) => {
+router.get('/sales', authenticateToken, requireShopAccess('reports:view'), (req, res) => {
   try {
     const shopId = req.shop.id;
     const { clauses: dateClauses, params: dateParams } = dateFilter(req.query);
@@ -138,7 +138,7 @@ router.get('/sales', authenticateToken, requireShopAccess('view_reports'), (req,
 
 // ---------- PURCHASE GST ----------
 // Rate-wise purchase GST + supplier-wise purchase GST report.
-router.get('/purchases', authenticateToken, requireShopAccess('view_reports'), (req, res) => {
+router.get('/purchases', authenticateToken, requireShopAccess('reports:view'), (req, res) => {
   try {
     const shopId = req.shop.id;
     const { clauses: dateClauses, params: dateParams } = purchaseDateFilter(req.query);
@@ -223,7 +223,7 @@ router.get('/purchases', authenticateToken, requireShopAccess('view_reports'), (
 });
 
 // ---------- INVOICE-WISE GST DETAILS ----------
-router.get('/invoices', authenticateToken, requireShopAccess('view_reports'), (req, res) => {
+router.get('/invoices', authenticateToken, requireShopAccess('reports:view'), (req, res) => {
   try {
     const shopId = req.shop.id;
     const { clauses: dateClauses, params: dateParams } = dateFilter(req.query);
@@ -267,7 +267,7 @@ router.get('/invoices', authenticateToken, requireShopAccess('view_reports'), (r
 });
 
 // ---------- CSV EXPORT ----------
-router.get('/export', authenticateToken, requireShopAccess('view_reports'), (req, res) => {
+router.get('/export', authenticateToken, requireShopAccess('reports:view'), (req, res) => {
   try {
     const shopId = req.shop.id;
     const type = String(req.query.type || 'sales').toLowerCase();

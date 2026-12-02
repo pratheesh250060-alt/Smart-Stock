@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import db from '../db.js';
 import { JWT_SECRET, authenticateToken } from '../middleware/auth.js';
+import { parsePermissions } from '../services/permissions.js';
 
 const router = express.Router();
 
@@ -74,18 +75,27 @@ router.post('/register', (req, res) => {
   }
 });
 
-// Step 1 & 2: Sign In
+// Step 1 & 2: Sign In (owners by email, staff by email or Staff ID)
 router.post('/login', (req, res) => {
   try {
-    const { email, password } = req.body;
+    const { email, identifier, password } = req.body;
+    const loginId = String(identifier || email || '').trim();
 
-    if (!email || !password) {
-      return res.status(400).json({ error: 'Email and password are required' });
+    if (!loginId || !password) {
+      return res.status(400).json({ error: 'Email / Staff ID and password are required' });
     }
 
-    const user = db.prepare('SELECT * FROM users WHERE email = ?').get(email.toLowerCase().trim());
+    // Email logins keep working exactly as before. Anything that is not an
+    // email is treated as a Staff ID (for example STF-1001).
+    let user = null;
+    if (loginId.includes('@')) {
+      user = db.prepare('SELECT * FROM users WHERE lower(email) = lower(?)').get(loginId);
+    } else {
+      user = db.prepare('SELECT * FROM users WHERE upper(staff_id) = upper(?)').get(loginId);
+    }
+
     if (!user) {
-      return res.status(401).json({ error: 'Invalid email or password' });
+      return res.status(401).json({ error: 'Invalid email, Staff ID, or password' });
     }
 
     if (user.is_active === 0) {
@@ -94,7 +104,7 @@ router.post('/login', (req, res) => {
 
     const isMatch = bcrypt.compareSync(password, user.password_hash);
     if (!isMatch) {
-      return res.status(401).json({ error: 'Invalid email or password' });
+      return res.status(401).json({ error: 'Invalid email, Staff ID, or password' });
     }
 
     // Staff without any active shop assignment and without owned shops cannot sign in.
@@ -135,7 +145,10 @@ router.get('/me', authenticateToken, (req, res) => {
       JOIN shop_users su ON s.id = su.shop_id
       LEFT JOIN locations l ON su.location_id = l.id
       WHERE su.user_id = ? AND su.is_active = 1
-    `).all(req.user.id);
+    `).all(req.user.id).map((shop) => ({
+      ...shop,
+      permissions: parsePermissions(shop.permissions_json)
+    }));
 
     res.json({
       user: req.user,
@@ -161,6 +174,39 @@ router.put('/language', authenticateToken, (req, res) => {
   } catch (err) {
     console.error('Save language error:', err);
     res.status(500).json({ error: 'Failed to save language preference' });
+  }
+});
+
+// Let a signed-in user (owner or staff) change their own password / PIN
+router.put('/password', authenticateToken, (req, res) => {
+  try {
+    const { currentPassword, newPassword } = req.body;
+    if (!currentPassword || !newPassword) {
+      return res.status(400).json({ error: 'Current and new password are required' });
+    }
+    if (String(newPassword).length < 6) {
+      return res.status(400).json({ error: 'New password must be at least 6 characters long' });
+    }
+
+    const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+    if (!user || !bcrypt.compareSync(currentPassword, user.password_hash)) {
+      return res.status(401).json({ error: 'Current password is incorrect' });
+    }
+
+    const salt = bcrypt.genSaltSync(10);
+    const passwordHash = bcrypt.hashSync(String(newPassword), salt);
+    db.prepare('UPDATE users SET password_hash = ?, token_version = COALESCE(token_version, 0) + 1 WHERE id = ?')
+      .run(passwordHash, user.id);
+
+    const refreshed = db.prepare('SELECT * FROM users WHERE id = ?').get(user.id);
+    res.json({
+      message: 'Password updated successfully',
+      token: signToken(refreshed),
+      user: publicUser(refreshed)
+    });
+  } catch (err) {
+    console.error('Change password error:', err);
+    res.status(500).json({ error: 'Failed to update password' });
   }
 });
 

@@ -12,9 +12,11 @@ const emptyForm = {
 };
 
 export default function BranchesView() {
-  const { currentShop, can, t } = useAuth();
+  const { currentShop, canModule, t } = useAuth();
   const currency = currentShop?.currency || 'INR (₹)';
-  const canManage = can('change_settings');
+  const canAdd = canModule('settings', 'add');
+  const canEdit = canModule('settings', 'edit');
+  const canDelete = canModule('settings', 'full');
 
   const [branches, setBranches] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -89,7 +91,7 @@ export default function BranchesView() {
           <h2 className="text-2xl font-black text-slate-900 tracking-tight">{t('branches.title')}</h2>
           <p className="text-xs text-slate-500 mt-0.5">{t('branches.subtitle')}</p>
         </div>
-        {canManage && (
+        {canAdd && (
           <button onClick={() => setForm({ ...emptyForm })} className="flex items-center gap-2 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-md shadow-emerald-600/20 transition active:scale-95">
             <Plus className="w-4 h-4" /> {t('branches.add')}
           </button>
@@ -148,22 +150,22 @@ export default function BranchesView() {
                       </span>
                     </td>
                     <td className="px-4 py-2.5 text-right whitespace-nowrap">
-                      {canManage && (
-                        <>
-                          <button
-                            onClick={() => setForm({
-                              id: b.id, name: b.name, code: b.code || '', address: b.address || '', phone: b.phone || '',
-                              legalName: b.legal_name || '', gstin: b.gstin || '',
-                              state: b.state || '', stateCode: b.state_code || '',
-                              registeredAddress: b.registered_address || '',
-                              gstRegistrationType: b.gst_registration_type || 'REGULAR'
-                            })}
-                            className="p-1.5 text-slate-400 hover:text-blue-600" title="Edit"
-                          >
-                            <Pencil className="w-4 h-4" />
-                          </button>
-                          <button onClick={() => setDeleting(b)} className="p-1.5 text-slate-400 hover:text-rose-600" title="Delete"><Trash2 className="w-4 h-4" /></button>
-                        </>
+                      {canEdit && (
+                        <button
+                          onClick={() => setForm({
+                            id: b.id, name: b.name, code: b.code || '', address: b.address || '', phone: b.phone || '',
+                            legalName: b.legal_name || '', gstin: b.gstin || '',
+                            state: b.state || '', stateCode: b.state_code || '',
+                            registeredAddress: b.registered_address || '',
+                            gstRegistrationType: b.gst_registration_type || 'REGULAR'
+                          })}
+                          className="p-1.5 text-slate-400 hover:text-blue-600" title="Edit"
+                        >
+                          <Pencil className="w-4 h-4" />
+                        </button>
+                      )}
+                      {canDelete && (
+                        <button onClick={() => setDeleting(b)} className="p-1.5 text-slate-400 hover:text-rose-600" title="Delete"><Trash2 className="w-4 h-4" /></button>
                       )}
                     </td>
                   </tr>

@@ -5,7 +5,11 @@ import { fileURLToPath } from 'url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const dbPath = path.join(__dirname, 'smartstock.db');
+// The database path can be overridden for isolated integration tests.
+// Production/local development still defaults to backend/smartstock.db.
+const dbPath = process.env.SMARTSTOCK_DB_PATH
+  ? path.resolve(process.env.SMARTSTOCK_DB_PATH)
+  : path.join(__dirname, 'smartstock.db');
 const db = new Database(dbPath);
 
 // Enable WAL mode for high performance concurrent reads and writes
@@ -517,6 +521,239 @@ function runMigrations(database) {
     CREATE INDEX IF NOT EXISTS idx_invoice_items_hsn ON invoice_items(hsn_code);
     CREATE INDEX IF NOT EXISTS idx_invoice_items_rate ON invoice_items(tax_rate);
     CREATE INDEX IF NOT EXISTS idx_purchases_invoice_no ON purchases(supplier_invoice_no);
+  `);
+
+  // ---- Customer Self-Scanning & Scan-&-Go extension (purely additive) ----
+  // These tables reference the existing products, branches, customers and
+  // invoices tables. No existing table or record is duplicated or replaced.
+  addColumn('invoices', 'source', "TEXT DEFAULT 'POS'");
+  addColumn('invoices', 'self_scan_order_id', 'INTEGER');
+
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS shopping_sessions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      session_token TEXT NOT NULL UNIQUE,
+      shop_id INTEGER NOT NULL,
+      branch_id INTEGER NOT NULL,
+      customer_id INTEGER,
+      mobile TEXT NOT NULL,
+      customer_name TEXT,
+      status TEXT NOT NULL DEFAULT 'ACTIVE',
+      current_order_id INTEGER,
+      expires_at DATETIME NOT NULL,
+      last_activity_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (shop_id) REFERENCES shops(id) ON DELETE CASCADE,
+      FOREIGN KEY (branch_id) REFERENCES branches(id) ON DELETE CASCADE,
+      FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE SET NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS scan_events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      session_id INTEGER NOT NULL,
+      request_id TEXT,
+      product_id INTEGER,
+      barcode TEXT,
+      action TEXT NOT NULL,
+      quantity REAL DEFAULT 1,
+      success INTEGER DEFAULT 1,
+      message TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (session_id) REFERENCES shopping_sessions(id) ON DELETE CASCADE,
+      FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE SET NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS carts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      session_id INTEGER NOT NULL UNIQUE,
+      shop_id INTEGER NOT NULL,
+      branch_id INTEGER NOT NULL,
+      status TEXT NOT NULL DEFAULT 'ACTIVE',
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (session_id) REFERENCES shopping_sessions(id) ON DELETE CASCADE,
+      FOREIGN KEY (shop_id) REFERENCES shops(id) ON DELETE CASCADE,
+      FOREIGN KEY (branch_id) REFERENCES branches(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS cart_items (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      cart_id INTEGER NOT NULL,
+      product_id INTEGER NOT NULL,
+      quantity REAL NOT NULL DEFAULT 1,
+      unit_price REAL NOT NULL DEFAULT 0,
+      gst_rate REAL NOT NULL DEFAULT 0,
+      added_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE(cart_id, product_id),
+      FOREIGN KEY (cart_id) REFERENCES carts(id) ON DELETE CASCADE,
+      FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS orders (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      order_no TEXT NOT NULL UNIQUE,
+      qr_token TEXT NOT NULL UNIQUE,
+      shop_id INTEGER NOT NULL,
+      branch_id INTEGER NOT NULL,
+      session_id INTEGER,
+      customer_id INTEGER,
+      customer_name TEXT,
+      customer_mobile TEXT,
+      status TEXT NOT NULL DEFAULT 'PENDING',
+      payment_status TEXT NOT NULL DEFAULT 'PENDING',
+      verification_mode TEXT NOT NULL DEFAULT 'AUTO',
+      verification_sample_json TEXT,
+      subtotal REAL NOT NULL DEFAULT 0,
+      discount_total REAL NOT NULL DEFAULT 0,
+      tax_total REAL NOT NULL DEFAULT 0,
+      cgst_total REAL NOT NULL DEFAULT 0,
+      sgst_total REAL NOT NULL DEFAULT 0,
+      igst_total REAL NOT NULL DEFAULT 0,
+      grand_total REAL NOT NULL DEFAULT 0,
+      tax_inclusive INTEGER NOT NULL DEFAULT 0,
+      supply_type TEXT NOT NULL DEFAULT 'INTRA',
+      currency TEXT,
+      idempotency_key TEXT,
+      invoice_id INTEGER,
+      notes TEXT,
+      verified_by INTEGER,
+      verified_at DATETIME,
+      completed_by INTEGER,
+      completed_at DATETIME,
+      rejected_reason TEXT,
+      expires_at DATETIME,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (shop_id) REFERENCES shops(id) ON DELETE CASCADE,
+      FOREIGN KEY (branch_id) REFERENCES branches(id) ON DELETE CASCADE,
+      FOREIGN KEY (session_id) REFERENCES shopping_sessions(id) ON DELETE SET NULL,
+      FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE SET NULL,
+      FOREIGN KEY (invoice_id) REFERENCES invoices(id) ON DELETE SET NULL,
+      FOREIGN KEY (verified_by) REFERENCES users(id) ON DELETE SET NULL,
+      FOREIGN KEY (completed_by) REFERENCES users(id) ON DELETE SET NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS order_items (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      order_id INTEGER NOT NULL,
+      product_id INTEGER,
+      product_name TEXT NOT NULL,
+      product_code TEXT,
+      barcode TEXT,
+      brand TEXT,
+      variant TEXT,
+      hsn_code TEXT,
+      unit_price REAL NOT NULL DEFAULT 0,
+      quantity REAL NOT NULL DEFAULT 0,
+      discount REAL NOT NULL DEFAULT 0,
+      gst_rate REAL NOT NULL DEFAULT 0,
+      tax_inclusive INTEGER,
+      taxable_value REAL NOT NULL DEFAULT 0,
+      tax_amount REAL NOT NULL DEFAULT 0,
+      cgst_amount REAL NOT NULL DEFAULT 0,
+      sgst_amount REAL NOT NULL DEFAULT 0,
+      igst_amount REAL NOT NULL DEFAULT 0,
+      line_total REAL NOT NULL DEFAULT 0,
+      location_id INTEGER,
+      batch_allocations TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE,
+      FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE SET NULL,
+      FOREIGN KEY (location_id) REFERENCES locations(id) ON DELETE SET NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS stock_reservations (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      order_id INTEGER NOT NULL,
+      shop_id INTEGER NOT NULL,
+      branch_id INTEGER NOT NULL,
+      product_id INTEGER NOT NULL,
+      quantity REAL NOT NULL,
+      status TEXT NOT NULL DEFAULT 'ACTIVE',
+      expires_at DATETIME NOT NULL,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE(order_id, product_id),
+      FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE,
+      FOREIGN KEY (shop_id) REFERENCES shops(id) ON DELETE CASCADE,
+      FOREIGN KEY (branch_id) REFERENCES branches(id) ON DELETE CASCADE,
+      FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS payments (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      order_id INTEGER NOT NULL,
+      shop_id INTEGER NOT NULL,
+      branch_id INTEGER NOT NULL,
+      provider TEXT NOT NULL DEFAULT 'COUNTER',
+      method TEXT,
+      amount REAL NOT NULL DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'PENDING',
+      provider_ref TEXT,
+      idempotency_key TEXT,
+      confirmed_by INTEGER,
+      confirmed_at DATETIME,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE,
+      FOREIGN KEY (shop_id) REFERENCES shops(id) ON DELETE CASCADE,
+      FOREIGN KEY (branch_id) REFERENCES branches(id) ON DELETE CASCADE,
+      FOREIGN KEY (confirmed_by) REFERENCES users(id) ON DELETE SET NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS verification_logs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      order_id INTEGER NOT NULL,
+      shop_id INTEGER NOT NULL,
+      branch_id INTEGER NOT NULL,
+      action TEXT NOT NULL,
+      staff_id INTEGER,
+      request_id TEXT,
+      details TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE,
+      FOREIGN KEY (shop_id) REFERENCES shops(id) ON DELETE CASCADE,
+      FOREIGN KEY (branch_id) REFERENCES branches(id) ON DELETE CASCADE,
+      FOREIGN KEY (staff_id) REFERENCES users(id) ON DELETE SET NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS customer_otps (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      mobile TEXT NOT NULL,
+      code TEXT NOT NULL,
+      expires_at DATETIME NOT NULL,
+      consumed INTEGER NOT NULL DEFAULT 0,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_ss_sessions_token ON shopping_sessions(session_token);
+    CREATE INDEX IF NOT EXISTS idx_ss_sessions_branch ON shopping_sessions(shop_id, branch_id, status);
+    CREATE INDEX IF NOT EXISTS idx_ss_scan_events_session ON scan_events(session_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_ss_carts_session ON carts(session_id);
+    CREATE INDEX IF NOT EXISTS idx_ss_cart_items_cart ON cart_items(cart_id);
+    CREATE INDEX IF NOT EXISTS idx_ss_orders_shop_status ON orders(shop_id, status, created_at);
+    CREATE INDEX IF NOT EXISTS idx_ss_orders_branch ON orders(branch_id, status);
+    CREATE INDEX IF NOT EXISTS idx_ss_orders_customer ON orders(customer_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_ss_orders_session ON orders(session_id);
+    CREATE INDEX IF NOT EXISTS idx_ss_order_items_order ON order_items(order_id);
+    CREATE INDEX IF NOT EXISTS idx_ss_reservations_product ON stock_reservations(product_id, status, expires_at);
+    CREATE INDEX IF NOT EXISTS idx_ss_payments_order ON payments(order_id);
+    CREATE INDEX IF NOT EXISTS idx_ss_verification_order ON verification_logs(order_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_ss_otps_mobile ON customer_otps(mobile, consumed);
+  `);
+
+  // Idempotency guards. Partial unique indexes allow legacy NULL values while
+  // guaranteeing a request_id is processed at most once per scope.
+  database.exec(`
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_ss_scan_request
+      ON scan_events(session_id, request_id) WHERE request_id IS NOT NULL;
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_ss_order_idempotency
+      ON orders(session_id, idempotency_key) WHERE idempotency_key IS NOT NULL;
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_ss_payment_idempotency
+      ON payments(order_id, idempotency_key) WHERE idempotency_key IS NOT NULL;
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_ss_verification_request
+      ON verification_logs(order_id, request_id) WHERE request_id IS NOT NULL;
   `);
 }
 

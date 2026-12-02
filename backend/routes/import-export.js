@@ -5,7 +5,7 @@ import { authenticateToken, requireShopAccess } from '../middleware/auth.js';
 const router = express.Router();
 
 // Step 4B: Preview CSV text/file content and extract headers & rows
-router.post('/preview-csv', authenticateToken, requireShopAccess('add_products'), (req, res) => {
+router.post('/preview-csv', authenticateToken, requireShopAccess('products:add'), (req, res) => {
   try {
     const { csvContent } = req.body;
 
@@ -105,7 +105,7 @@ router.post('/preview-csv', authenticateToken, requireShopAccess('add_products')
 });
 
 // Step 4B: Validate mapped rows and flag errors
-router.post('/validate-import', authenticateToken, requireShopAccess('add_products'), (req, res) => {
+router.post('/validate-import', authenticateToken, requireShopAccess('products:add'), (req, res) => {
   try {
     const shopId = req.shop.id;
     const { rows, mapping } = req.body;
@@ -209,7 +209,7 @@ router.post('/validate-import', authenticateToken, requireShopAccess('add_produc
 });
 
 // Step 4B: Commit verified import rows into database
-router.post('/commit-import', authenticateToken, requireShopAccess('add_products'), (req, res) => {
+router.post('/commit-import', authenticateToken, requireShopAccess('products:add'), (req, res) => {
   try {
     const shopId = req.shop.id;
     const { rows } = req.body;
@@ -304,7 +304,7 @@ router.post('/commit-import', authenticateToken, requireShopAccess('add_products
 });
 
 // Full Shop Backup & Data Export (JSON)
-router.get('/backup', authenticateToken, requireShopAccess('change_settings'), (req, res) => {
+router.get('/backup', authenticateToken, requireShopAccess('settings:view'), (req, res) => {
   try {
     const shopId = req.shop.id;
 

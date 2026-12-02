@@ -14,7 +14,7 @@ function parseCustomer(row) {
 }
 
 // List customers for the current shop (branch filter optional)
-router.get('/', authenticateToken, requireShopAccess('manage_customers'), (req, res) => {
+router.get('/', authenticateToken, requireShopAccess('customers:view'), (req, res) => {
   try {
     const shopId = req.shop.id;
     const { branchId, search, includeArchived } = req.query;
@@ -53,7 +53,7 @@ router.get('/', authenticateToken, requireShopAccess('manage_customers'), (req, 
 
 // Look up a customer by mobile number. Strict branch isolation: only the
 // customer record of the requested branch can ever be returned.
-router.get('/lookup', authenticateToken, requireShopAccess('manage_customers'), (req, res) => {
+router.get('/lookup', authenticateToken, requireShopAccess('customers:view'), (req, res) => {
   try {
     const branch = resolveBranch(req);
     const normalized = normalizeMobile(req.query.mobile);
@@ -83,7 +83,7 @@ router.get('/lookup', authenticateToken, requireShopAccess('manage_customers'), 
 
 // Customer purchase history (branch-specific; all queries are scoped to the
 // customer's own branch so cross-branch history can never leak)
-router.get('/:id/history', authenticateToken, requireShopAccess('manage_customers'), (req, res) => {
+router.get('/:id/history', authenticateToken, requireShopAccess('customers:view'), (req, res) => {
   try {
     const shopId = req.shop.id;
     const customer = db.prepare(
@@ -127,7 +127,7 @@ router.get('/:id/history', authenticateToken, requireShopAccess('manage_customer
 });
 
 // Create a customer (mobile uniqueness is per branch)
-router.post('/', authenticateToken, requireShopAccess('manage_customers'), (req, res) => {
+router.post('/', authenticateToken, requireShopAccess('customers:add'), (req, res) => {
   try {
     const shopId = req.shop.id;
     const branch = resolveBranch(req);
@@ -170,7 +170,7 @@ router.post('/', authenticateToken, requireShopAccess('manage_customers'), (req,
 });
 
 // Update a customer
-router.put('/:id', authenticateToken, requireShopAccess('manage_customers'), (req, res) => {
+router.put('/:id', authenticateToken, requireShopAccess('customers:edit'), (req, res) => {
   try {
     const shopId = req.shop.id;
     const customer = db.prepare(
@@ -226,7 +226,7 @@ router.put('/:id', authenticateToken, requireShopAccess('manage_customers'), (re
 
 // Delete/archive a customer. Billing history is always preserved; the customer
 // record is archived when invoices exist so invoice references stay intact.
-router.delete('/:id', authenticateToken, requireShopAccess('manage_customers'), (req, res) => {
+router.delete('/:id', authenticateToken, requireShopAccess('customers:full'), (req, res) => {
   try {
     const shopId = req.shop.id;
     const customer = db.prepare(

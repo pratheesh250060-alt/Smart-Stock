@@ -101,7 +101,7 @@ function parseSupplierBody(body, { forCreate }) {
 }
 
 // List suppliers (search, filter, include archived)
-router.get('/', authenticateToken, requireShopAccess('view_inventory'), (req, res) => {
+router.get('/', authenticateToken, requireShopAccess('products:view'), (req, res) => {
   try {
     const shopId = req.shop.id;
     const { search, stateCode, gstType, branchId, includeArchived } = req.query;
@@ -137,7 +137,7 @@ router.get('/', authenticateToken, requireShopAccess('view_inventory'), (req, re
 });
 
 // Supplier details: profile, GST info, aggregates, supplied products, purchases
-router.get('/:id', authenticateToken, requireShopAccess('view_inventory'), (req, res) => {
+router.get('/:id', authenticateToken, requireShopAccess('products:view'), (req, res) => {
   try {
     const shopId = req.shop.id;
     const supplier = db.prepare(`
@@ -197,7 +197,7 @@ router.get('/:id', authenticateToken, requireShopAccess('view_inventory'), (req,
 });
 
 // Create supplier
-router.post('/', authenticateToken, requireShopAccess('add_products'), (req, res) => {
+router.post('/', authenticateToken, requireShopAccess('products:add'), (req, res) => {
   try {
     const shopId = req.shop.id;
     const data = parseSupplierBody(req.body, { forCreate: true });
@@ -252,7 +252,7 @@ router.post('/', authenticateToken, requireShopAccess('add_products'), (req, res
 });
 
 // Update supplier
-router.put('/:id', authenticateToken, requireShopAccess('add_products'), (req, res) => {
+router.put('/:id', authenticateToken, requireShopAccess('products:edit'), (req, res) => {
   try {
     const shopId = req.shop.id;
     const supplier = db.prepare(
@@ -325,7 +325,7 @@ router.put('/:id', authenticateToken, requireShopAccess('add_products'), (req, r
 
 // Archive/delete supplier. Suppliers with purchase history are archived so
 // purchase and accounting records stay intact; invoices are never touched.
-router.delete('/:id', authenticateToken, requireShopAccess('add_products'), (req, res) => {
+router.delete('/:id', authenticateToken, requireShopAccess('products:full'), (req, res) => {
   try {
     const shopId = req.shop.id;
     const supplier = db.prepare(

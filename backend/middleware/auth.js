@@ -1,5 +1,11 @@
 import jwt from 'jsonwebtoken';
 import db from '../db.js';
+import {
+  parsePermissions,
+  ownerPermissions,
+  hasModulePermission,
+  hasLegacyPermission
+} from '../services/permissions.js';
 
 export const JWT_SECRET = process.env.JWT_SECRET || 'smartstock_secret_key_production_2026';
 
@@ -61,6 +67,7 @@ export function requireShopAccess(permission = null) {
     if (shop.owner_id === req.user.id) {
       req.shop = shop;
       req.userShopRole = 'OWNER';
+      req.effectivePermissions = ownerPermissions();
       return next();
     }
 
@@ -77,17 +84,22 @@ export function requireShopAccess(permission = null) {
 
     req.shop = shop;
     req.userShopRole = staffRecord.role;
+    const perms = parsePermissions(staffRecord.permissions_json);
+    req.effectivePermissions = perms;
 
     if (permission) {
-      try {
-        const perms = JSON.parse(staffRecord.permissions_json || '{}');
-        if (!perms[permission]) {
+      // New module checks use the form "module:level", e.g. "products:edit".
+      if (String(permission).includes(':')) {
+        const [moduleKey, minimumLevel] = String(permission).split(':');
+        if (!hasModulePermission(perms, moduleKey, minimumLevel)) {
           return res.status(403).json({
-            error: `Permission denied: '${permission}' is required for this action`
+            error: `Permission denied: '${moduleKey}' access level '${minimumLevel}' is required for this action`
           });
         }
-      } catch (e) {
-        return res.status(403).json({ error: 'Invalid staff permission configuration' });
+      } else if (!hasLegacyPermission(perms, permission)) {
+        return res.status(403).json({
+          error: `Permission denied: '${permission}' is required for this action`
+        });
       }
     }
 
@@ -149,16 +161,12 @@ export function getAccessibleShops(user, options = {}) {
     WHERE su.user_id = ? AND su.is_active = 1
     ORDER BY s.created_at ASC
   `).all(user.id).map((shop) => {
-    let permissions = {};
-    try {
-      permissions = JSON.parse(shop.permissions_json || '{}');
-    } catch (e) {
-      permissions = {};
-    }
+    const permissions = parsePermissions(shop.permissions_json);
     return {
       ...shop,
       accessRole: shop.access_role || 'STAFF',
-      permissions
+      permissions,
+      permissionModules: permissions.modules
     };
   });
 

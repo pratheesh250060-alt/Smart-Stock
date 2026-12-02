@@ -5,7 +5,7 @@ import { authenticateToken, requireShopAccess } from '../middleware/auth.js';
 const router = express.Router();
 
 // List all products with their current purchase and selling prices, plus last changed date
-router.get('/', authenticateToken, requireShopAccess('change_prices'), (req, res) => {
+router.get('/', authenticateToken, requireShopAccess('products:view'), (req, res) => {
   try {
     const shopId = req.shop.id;
 
@@ -29,7 +29,7 @@ router.get('/', authenticateToken, requireShopAccess('change_prices'), (req, res
 });
 
 // Update Product Price (Purchase or Selling) with Audit Log
-router.post('/update', authenticateToken, requireShopAccess('change_prices'), (req, res) => {
+router.post('/update', authenticateToken, requireShopAccess('products:edit'), (req, res) => {
   try {
     const shopId = req.shop.id;
     const { productId, priceType, newPrice, reason = 'Price revision' } = req.body;
@@ -73,7 +73,7 @@ router.post('/update', authenticateToken, requireShopAccess('change_prices'), (r
 });
 
 // Get Price History for a Product
-router.get('/history/:productId', authenticateToken, requireShopAccess('change_prices'), (req, res) => {
+router.get('/history/:productId', authenticateToken, requireShopAccess('products:view'), (req, res) => {
   try {
     const shopId = req.shop.id;
     const productId = req.params.productId;

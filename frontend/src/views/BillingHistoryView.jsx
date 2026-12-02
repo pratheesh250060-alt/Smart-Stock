@@ -7,7 +7,7 @@ import {
 } from 'lucide-react';
 
 export default function BillingHistoryView() {
-  const { currentShop, can, t } = useAuth();
+  const { currentShop, canModule, t } = useAuth();
   const currency = currentShop?.currency || 'INR (₹)';
 
   const [branches, setBranches] = useState([]);
@@ -173,7 +173,7 @@ export default function BillingHistoryView() {
                     </td>
                     <td className="px-4 py-2.5 text-right whitespace-nowrap">
                       <button onClick={() => openDetail(inv.id)} className="p-1.5 text-slate-400 hover:text-emerald-600" title="View"><Eye className="w-4 h-4" /></button>
-                      {!inv.is_voided && can('stock_out') && (
+                      {!inv.is_voided && canModule('billing', 'full') && (
                         <button onClick={() => setVoiding(inv)} className="p-1.5 text-slate-400 hover:text-rose-600" title={t('billing.void')}><Ban className="w-4 h-4" /></button>
                       )}
                     </td>

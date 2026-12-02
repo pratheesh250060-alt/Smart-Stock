@@ -11,7 +11,7 @@ const router = express.Router();
  * - Detections are labeled as "Suggested / Needs Verification" with confidence scores.
  * - Storage capacities are flagged with estimated notes requiring owner confirmation.
  */
-router.post('/analyze-shelf-photo', authenticateToken, requireShopAccess('add_locations'), (req, res) => {
+router.post('/analyze-shelf-photo', authenticateToken, requireShopAccess('locations:add'), (req, res) => {
   try {
     const { imageBase64, samplePreset, sectionName } = req.body;
 
@@ -96,7 +96,7 @@ router.post('/analyze-shelf-photo', authenticateToken, requireShopAccess('add_lo
 });
 
 // Apply verified AI detections to database
-router.post('/apply-detected-shelves', authenticateToken, requireShopAccess('add_locations'), (req, res) => {
+router.post('/apply-detected-shelves', authenticateToken, requireShopAccess('locations:add'), (req, res) => {
   try {
     const shopId = req.shop.id;
     const { sectionName, racks } = req.body;

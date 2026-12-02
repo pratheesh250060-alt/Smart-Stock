@@ -6,7 +6,7 @@ import { generateSystemAlerts } from '../sampleData.js';
 const router = express.Router();
 
 // Step 9: Stock In (Receiving New Stock)
-router.post('/stock-in', authenticateToken, requireShopAccess('stock_in'), (req, res) => {
+router.post('/stock-in', authenticateToken, requireShopAccess('inventory:add'), (req, res) => {
   try {
     const shopId = req.shop.id;
     const {
@@ -103,7 +103,7 @@ router.post('/stock-in', authenticateToken, requireShopAccess('stock_in'), (req,
 });
 
 // Step 9: Stock Out (Sales, Dispatches, Outward Movements)
-router.post('/stock-out', authenticateToken, requireShopAccess('stock_out'), (req, res) => {
+router.post('/stock-out', authenticateToken, requireShopAccess('inventory:edit'), (req, res) => {
   try {
     const shopId = req.shop.id;
     const {
@@ -216,7 +216,7 @@ router.post('/stock-out', authenticateToken, requireShopAccess('stock_out'), (re
 });
 
 // Step 9: Transfer Stock (Between Locations)
-router.post('/transfer', authenticateToken, requireShopAccess('stock_in'), (req, res) => {
+router.post('/transfer', authenticateToken, requireShopAccess('inventory:edit'), (req, res) => {
   try {
     const shopId = req.shop.id;
     const { productId, fromLocationId, toLocationId, quantity, batchId, reason = 'Internal Location Transfer' } = req.body;
@@ -288,7 +288,7 @@ router.post('/transfer', authenticateToken, requireShopAccess('stock_in'), (req,
 });
 
 // Step 9: Record Returns
-router.post('/returns', authenticateToken, requireShopAccess('stock_in'), (req, res) => {
+router.post('/returns', authenticateToken, requireShopAccess('inventory:edit'), (req, res) => {
   try {
     const shopId = req.shop.id;
     const { productId, quantity, locationId, condition = 'RESTOCK', batchId, reason = 'Customer Return', referenceNo } = req.body;
@@ -345,7 +345,7 @@ router.post('/returns', authenticateToken, requireShopAccess('stock_in'), (req, 
 });
 
 // Step 9: Record Damaged Stock / Expiry Disposal
-router.post('/damage', authenticateToken, requireShopAccess('stock_out'), (req, res) => {
+router.post('/damage', authenticateToken, requireShopAccess('inventory:edit'), (req, res) => {
   try {
     const shopId = req.shop.id;
     const { productId, quantity, batchId, locationId, reason = 'Damage / Expiry Disposal', referenceNo } = req.body;
@@ -403,7 +403,7 @@ router.post('/damage', authenticateToken, requireShopAccess('stock_out'), (req, 
 });
 
 // Step 9: Stock Adjustment (Physical Count Variance)
-router.post('/adjust', authenticateToken, requireShopAccess('stock_in'), (req, res) => {
+router.post('/adjust', authenticateToken, requireShopAccess('inventory:full'), (req, res) => {
   try {
     const shopId = req.shop.id;
     const { productId, locationId, newQuantity, reason = 'Physical Count Audit Variance', referenceNo } = req.body;
@@ -466,7 +466,7 @@ router.post('/adjust', authenticateToken, requireShopAccess('stock_in'), (req, r
 });
 
 // Step 9: Inventory History / Audit Ledger
-router.get('/history', authenticateToken, requireShopAccess('view_inventory'), (req, res) => {
+router.get('/history', authenticateToken, requireShopAccess('inventory:view'), (req, res) => {
   try {
     const shopId = req.shop.id;
     const { transactionType, productId, limit = 100 } = req.query;

@@ -5,9 +5,12 @@
   "scripts": {
     "start": "node backend/server.js",
     "build:frontend": "cd frontend && npm run build",
+    "build:customer": "cd customer-web && npm run build",
     "dev:backend": "cd backend && node server.js",
     "dev:frontend": "cd frontend && npm run dev",
-    "install:all": "cd backend && npm install && cd ../frontend && npm install"
+    "dev:customer": "cd customer-web && npm run dev",
+    "test:selfscan": "node backend/scripts/test-self-scan.js",
+    "install:all": "cd backend && npm install && cd ../frontend && npm install && cd ../customer-web && npm install"
   },
   "keywords": ["inventory", "retail", "qr-code", "barcode", "batch-tracking", "ai-vision"],
   "author": "Google Deepmind Pair Programmer & Harish V",

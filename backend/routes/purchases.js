@@ -27,7 +27,7 @@ function splitTax(taxableValue, rate, supplyType) {
 }
 
 // List purchases (filters: supplier, branch, date range, search)
-router.get('/', authenticateToken, requireShopAccess('view_inventory'), (req, res) => {
+router.get('/', authenticateToken, requireShopAccess('inventory:view'), (req, res) => {
   try {
     const shopId = req.shop.id;
     const { supplierId, branchId, startDate, endDate, search, includeVoided } = req.query;
@@ -83,7 +83,7 @@ router.get('/', authenticateToken, requireShopAccess('view_inventory'), (req, re
 });
 
 // Purchase detail with items
-router.get('/:id', authenticateToken, requireShopAccess('view_inventory'), (req, res) => {
+router.get('/:id', authenticateToken, requireShopAccess('inventory:view'), (req, res) => {
   try {
     const shopId = req.shop.id;
     const purchase = db.prepare(`
@@ -112,7 +112,7 @@ router.get('/:id', authenticateToken, requireShopAccess('view_inventory'), (req,
 
 // Create a purchase. Supplier invoice, GST breakdown and (optionally) stock
 // receipt happen inside one atomic transaction; any failure rolls back all.
-router.post('/', authenticateToken, requireShopAccess('stock_in'), (req, res) => {
+router.post('/', authenticateToken, requireShopAccess('inventory:add'), (req, res) => {
   try {
     const shopId = req.shop.id;
     const branch = resolveBranch(req);
@@ -314,7 +314,7 @@ router.post('/', authenticateToken, requireShopAccess('stock_in'), (req, res) =>
 
 // Void a purchase: reverses received stock and records RETURN ledger entries
 // inside one transaction. The purchase record itself is never deleted.
-router.post('/:id/void', authenticateToken, requireShopAccess('stock_in'), (req, res) => {
+router.post('/:id/void', authenticateToken, requireShopAccess('inventory:full'), (req, res) => {
   try {
     const shopId = req.shop.id;
     const reason = String(req.body?.reason || '').trim();

@@ -8,7 +8,7 @@ import {
 import { SUPPORTED_LANGUAGES } from '../i18n';
 
 export default function SettingsView() {
-  const { currentShop, refreshShops, isOwner, t, language, setLanguage } = useAuth();
+  const { currentShop, refreshShops, canModule, t, language, setLanguage } = useAuth();
   const [languageSaving, setLanguageSaving] = useState(false);
 
   const [name, setName] = useState(currentShop?.name || '');
@@ -246,7 +246,7 @@ export default function SettingsView() {
             </div>
           </div>
 
-          {isOwner && (
+          {canModule('settings', 'edit') && (
             <div className="pt-4 border-t border-slate-100 flex justify-end">
               <button
                 type="submit"

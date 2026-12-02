@@ -8,7 +8,7 @@ import {
 import QRModal from '../components/QRModal';
 
 export default function BatchesView() {
-  const { currentShop, can } = useAuth();
+  const { currentShop, canModule } = useAuth();
   const [batches, setBatches] = useState([]);
   const [loading, setLoading] = useState(true);
   const [selectedBatchForQr, setSelectedBatchForQr] = useState(null);
@@ -187,7 +187,7 @@ export default function BatchesView() {
                           >
                             <QrCode className="w-4 h-4 text-purple-600" />
                           </button>
-                          {can('stock_in') && (
+                          {canModule('batches', 'full') && (
                             <button
                               onClick={() => setDeletingBatch(b)}
                               className="p-1.5 bg-slate-100 hover:bg-rose-100 text-slate-600 hover:text-rose-700 rounded-lg transition"

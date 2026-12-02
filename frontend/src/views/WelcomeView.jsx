@@ -279,11 +279,13 @@ export default function WelcomeView({ onLoginSuccess }) {
 
             <form onSubmit={handleSignIn} className="space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">{t('auth.email')}</label>
+                <label className="block text-xs font-semibold text-slate-300 mb-1.5">{t('auth.emailOrStaffId')}</label>
                 <input
-                  type="email"
+                  type="text"
                   required
-                  placeholder="name@store.com"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  placeholder="name@store.com or STF-1001"
                   value={signInEmail}
                   onChange={(e) => setSignInEmail(e.target.value)}
                   className="w-full px-4 py-2.5 bg-slate-900 border border-slate-700 rounded-xl text-sm text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"

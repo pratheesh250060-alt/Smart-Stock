@@ -6,7 +6,7 @@ import { generateSystemAlerts } from '../sampleData.js';
 const router = express.Router();
 
 // Get active alerts
-router.get('/', authenticateToken, requireShopAccess('view_inventory'), (req, res) => {
+router.get('/', authenticateToken, requireShopAccess('expiry:view'), (req, res) => {
   try {
     const shopId = req.shop.id;
     // First refresh alerts based on current state
@@ -42,7 +42,7 @@ router.get('/', authenticateToken, requireShopAccess('view_inventory'), (req, re
 });
 
 // Resolve / Dismiss Alert
-router.put('/:id/resolve', authenticateToken, requireShopAccess('stock_in'), (req, res) => {
+router.put('/:id/resolve', authenticateToken, requireShopAccess('expiry:edit'), (req, res) => {
   try {
     const shopId = req.shop.id;
     const alertId = req.params.id;

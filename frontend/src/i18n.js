@@ -27,7 +27,7 @@ const en = {
   'nav.batches': 'Batches & Expiry', 'nav.pricing': 'Pricing & Margins', 'nav.alerts': 'Alerts',
   'nav.reports': 'Reports & Analytics', 'nav.staff': 'Staff Management', 'nav.settings': 'Settings',
   'nav.shopDetails': 'Shop Details & Rules', 'nav.import': 'Import Inventory (CSV)', 'nav.aiAnalytics': 'AI Analytics',
-  'nav.billing': 'Billing & POS', 'nav.pos': 'Billing Terminal (POS)', 'nav.billingHistory': 'Billing History', 'nav.customers': 'Customers',
+  'nav.billing': 'Billing & POS', 'nav.pos': 'Billing Terminal (POS)', 'nav.selfScan': 'Self-Scan Verification', 'nav.billingHistory': 'Billing History', 'nav.customers': 'Customers',
   'nav.branches': 'Branches',
 
   'billing.title': 'Billing Terminal', 'billing.subtitle': 'Point-of-sale billing with live stock and GST',
@@ -67,7 +67,7 @@ const en = {
 
   'auth.tagline': 'Smart Inventory. Better Control.', 'auth.welcome': 'Welcome to SmartStock AI',
   'auth.signIn': 'Sign In', 'auth.createAccount': 'Create an Account', 'auth.fullName': 'Full Name',
-  'auth.email': 'Email Address', 'auth.phoneOptional': 'Phone Number (optional)', 'auth.password': 'Password',
+  'auth.email': 'Email Address', 'auth.emailOrStaffId': 'Email or Staff ID', 'auth.phoneOptional': 'Phone Number (optional)', 'auth.password': 'Password / PIN',
   'auth.confirmPassword': 'Confirm Password', 'auth.demo': 'Try Demo Account', 'auth.noAccount': "Don't have an account?",
   'auth.haveAccount': 'Already have an account?', 'auth.signInTitle': 'Sign in to your account',
   'auth.registerTitle': 'Create your account', 'auth.signingIn': 'Signing in...', 'auth.registering': 'Creating account...',

@@ -5,7 +5,7 @@ import { authenticateToken, requireShopAccess } from '../middleware/auth.js';
 const router = express.Router();
 
 // Step 12: Dashboard Summary KPIs
-router.get('/dashboard', authenticateToken, requireShopAccess('view_reports'), (req, res) => {
+router.get('/dashboard', authenticateToken, requireShopAccess('dashboard:view'), (req, res) => {
   try {
     const shopId = req.shop.id;
     const today = new Date().toISOString().split('T')[0];
@@ -120,7 +120,7 @@ router.get('/dashboard', authenticateToken, requireShopAccess('view_reports'), (
 });
 
 // Product-wise Stock Report
-router.get('/product-stock', authenticateToken, requireShopAccess('view_reports'), (req, res) => {
+router.get('/product-stock', authenticateToken, requireShopAccess('reports:view'), (req, res) => {
   try {
     const shopId = req.shop.id;
 
@@ -150,7 +150,7 @@ router.get('/product-stock', authenticateToken, requireShopAccess('view_reports'
 });
 
 // Location-wise Stock Report
-router.get('/location-stock', authenticateToken, requireShopAccess('view_reports'), (req, res) => {
+router.get('/location-stock', authenticateToken, requireShopAccess('reports:view'), (req, res) => {
   try {
     const shopId = req.shop.id;
 
@@ -176,7 +176,7 @@ router.get('/location-stock', authenticateToken, requireShopAccess('view_reports
 });
 
 // Batch-wise Stock & Expiry Report
-router.get('/batch-stock', authenticateToken, requireShopAccess('view_reports'), (req, res) => {
+router.get('/batch-stock', authenticateToken, requireShopAccess('reports:view'), (req, res) => {
   try {
     const shopId = req.shop.id;
 
@@ -206,7 +206,7 @@ router.get('/batch-stock', authenticateToken, requireShopAccess('view_reports'),
 });
 
 // Fast vs Slow Moving Product Analytics (strictly based on actual stock-out transactions)
-router.get('/velocity', authenticateToken, requireShopAccess('view_reports'), (req, res) => {
+router.get('/velocity', authenticateToken, requireShopAccess('reports:view'), (req, res) => {
   try {
     const shopId = req.shop.id;
 

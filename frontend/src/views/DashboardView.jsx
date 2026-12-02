@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 
 export default function DashboardView({ onNavigate, onOpenScanner }) {
-  const { currentShop, can, t } = useAuth();
+  const { currentShop, canModule, t } = useAuth();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -68,7 +68,7 @@ export default function DashboardView({ onNavigate, onOpenScanner }) {
             <QrCode className="w-3.5 h-3.5 text-emerald-400" />
             Scan QR
           </button>
-          {can('stock_in') && (
+          {canModule('inventory', 'add') && (
             <button
               onClick={() => onNavigate('STOCK_IN')}
               className="flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-semibold shadow-md shadow-emerald-600/30 transition"
@@ -77,7 +77,7 @@ export default function DashboardView({ onNavigate, onOpenScanner }) {
               Stock In
             </button>
           )}
-          {can('stock_out') && (
+          {canModule('inventory', 'edit') && (
             <button
               onClick={() => onNavigate('STOCK_OUT')}
               className="flex items-center gap-1.5 px-3.5 py-2 bg-rose-600 hover:bg-rose-500 text-white rounded-xl text-xs font-semibold shadow-md shadow-rose-600/30 transition"
@@ -86,7 +86,7 @@ export default function DashboardView({ onNavigate, onOpenScanner }) {
               Stock Out
             </button>
           )}
-          {can('stock_in') && (
+          {canModule('inventory', 'edit') && (
             <button
               onClick={() => onNavigate('TRANSFER')}
               className="flex items-center gap-1.5 px-3.5 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-semibold shadow-md shadow-blue-600/30 transition"

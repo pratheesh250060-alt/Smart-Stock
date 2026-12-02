@@ -10,9 +10,11 @@ import {
 const emptyForm = { id: null, name: '', mobile: '', email: '', address: '', branchId: '' };
 
 export default function CustomersView() {
-  const { currentShop, can, t } = useAuth();
+  const { currentShop, canModule, t } = useAuth();
   const currency = currentShop?.currency || 'INR (₹)';
-  const canManage = can('manage_customers');
+  const canAdd = canModule('customers', 'add');
+  const canEdit = canModule('customers', 'edit');
+  const canDelete = canModule('customers', 'full');
 
   const [branches, setBranches] = useState([]);
   const [customers, setCustomers] = useState([]);
@@ -122,7 +124,7 @@ export default function CustomersView() {
           <h2 className="text-2xl font-black text-slate-900 tracking-tight">{t('customers.title')}</h2>
           <p className="text-xs text-slate-500 mt-0.5">{t('customers.subtitle')}</p>
         </div>
-        {canManage && (
+        {canAdd && (
           <button
             onClick={() => setForm({ ...emptyForm, branchId: branchFilter || (branches[0]?.id ? String(branches[0].id) : '') })}
             className="flex items-center gap-2 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-md shadow-emerald-600/20 transition active:scale-95"
@@ -194,19 +196,19 @@ export default function CustomersView() {
                     <td className="px-4 py-2.5 text-right font-black">{formatMoney(c.total_spent, currency)}</td>
                     <td className="px-4 py-2.5 text-right whitespace-nowrap">
                       <button onClick={() => openHistory(c)} className="p-1.5 text-slate-400 hover:text-emerald-600" title={t('customers.history')}><Eye className="w-4 h-4" /></button>
-                      {canManage && (
-                        <>
-                          <button
-                            onClick={() => setForm({
-                              id: c.id, name: c.name, mobile: c.mobile, email: c.email || '',
-                              address: c.address || '', branchId: String(c.branch_id)
-                            })}
-                            className="p-1.5 text-slate-400 hover:text-blue-600" title="Edit"
-                          >
-                            <Pencil className="w-4 h-4" />
-                          </button>
-                          <button onClick={() => setDeleting(c)} className="p-1.5 text-slate-400 hover:text-rose-600" title="Delete"><Trash2 className="w-4 h-4" /></button>
-                        </>
+                      {canEdit && (
+                        <button
+                          onClick={() => setForm({
+                            id: c.id, name: c.name, mobile: c.mobile, email: c.email || '',
+                            address: c.address || '', branchId: String(c.branch_id)
+                          })}
+                          className="p-1.5 text-slate-400 hover:text-blue-600" title="Edit"
+                        >
+                          <Pencil className="w-4 h-4" />
+                        </button>
+                      )}
+                      {canDelete && (
+                        <button onClick={() => setDeleting(c)} className="p-1.5 text-slate-400 hover:text-rose-600" title="Delete"><Trash2 className="w-4 h-4" /></button>
                       )}
                     </td>
                   </tr>

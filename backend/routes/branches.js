@@ -50,7 +50,7 @@ function cleanBranchGst(body) {
 }
 
 // List branches for the current shop
-router.get('/', authenticateToken, requireShopAccess('view_inventory'), (req, res) => {
+router.get('/', authenticateToken, requireShopAccess(), (req, res) => {
   try {
     const shopId = req.shop.id;
     const includeInactive = req.query.includeInactive === 'true';
@@ -72,7 +72,7 @@ router.get('/', authenticateToken, requireShopAccess('view_inventory'), (req, re
 });
 
 // Create a branch
-router.post('/', authenticateToken, requireShopAccess('change_settings'), (req, res) => {
+router.post('/', authenticateToken, requireShopAccess('settings:add'), (req, res) => {
   try {
     const shopId = req.shop.id;
     const { name, code, address, phone } = req.body;
@@ -118,7 +118,7 @@ router.post('/', authenticateToken, requireShopAccess('change_settings'), (req, 
 });
 
 // Update a branch
-router.put('/:id', authenticateToken, requireShopAccess('change_settings'), (req, res) => {
+router.put('/:id', authenticateToken, requireShopAccess('settings:edit'), (req, res) => {
   try {
     const shopId = req.shop.id;
     const branch = db.prepare('SELECT * FROM branches WHERE id = ? AND shop_id = ?').get(req.params.id, shopId);
@@ -174,7 +174,7 @@ router.put('/:id', authenticateToken, requireShopAccess('change_settings'), (req
 });
 
 // Delete a branch (only when it has no customers or invoices; otherwise archive)
-router.delete('/:id', authenticateToken, requireShopAccess('change_settings'), (req, res) => {
+router.delete('/:id', authenticateToken, requireShopAccess('settings:full'), (req, res) => {
   try {
     const shopId = req.shop.id;
     const branch = db.prepare('SELECT * FROM branches WHERE id = ? AND shop_id = ?').get(req.params.id, shopId);
@@ -202,7 +202,7 @@ router.delete('/:id', authenticateToken, requireShopAccess('change_settings'), (
 });
 
 // Resolve a single branch (used by POS preselect)
-router.get('/resolve', authenticateToken, requireShopAccess('view_inventory'), (req, res) => {
+router.get('/resolve', authenticateToken, requireShopAccess(), (req, res) => {
   try {
     const branch = resolveBranch(req);
     res.json({ branch });

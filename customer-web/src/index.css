@@ -1,0 +1,82 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: light;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  @apply bg-slate-100 text-slate-900 antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.safe-bottom {
+  padding-bottom: calc(env(safe-area-inset-bottom) + 0.75rem);
+}
+
+.safe-top {
+  padding-top: env(safe-area-inset-top);
+}
+
+/* html5-qrcode injects its own markup; keep it on-brand and compact. */
+#customer-scanner {
+  width: 100%;
+}
+
+#customer-scanner video {
+  width: 100% !important;
+  border-radius: 1rem;
+  object-fit: cover;
+}
+
+#customer-scanner img[alt='Info icon'] {
+  display: none;
+}
+
+#customer-scanner button {
+  border-radius: 0.75rem;
+  border: 0;
+  background-color: #047857;
+  color: #fff;
+  font-weight: 600;
+  padding: 0.6rem 1rem;
+  margin: 0.25rem 0;
+}
+
+#customer-scanner select {
+  border-radius: 0.75rem;
+  border: 1px solid #cbd5e1;
+  padding: 0.5rem;
+  background: #fff;
+}
+
+#customer-scanner a {
+  color: #047857;
+}
+
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  #receipt,
+  #receipt * {
+    visibility: visible;
+  }
+  #receipt {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    padding: 16px;
+  }
+  .no-print {
+    display: none !important;
+  }
+}

@@ -3,22 +3,32 @@ import bcrypt from 'bcryptjs';
 import db from '../db.js';
 import { authenticateToken, requireShopAccess } from '../middleware/auth.js';
 import { sendStaffInvite } from '../services/mailer.js';
+import {
+  DEFAULT_MODULES,
+  normalizePermissions,
+  parsePermissions,
+  hasModulePermission
+} from '../services/permissions.js';
 
 const router = express.Router();
 
-const DEFAULT_PERMISSIONS = {
-  view_inventory: true,
-  add_products: false,
-  add_locations: false,
-  stock_in: true,
-  stock_out: true,
-  manage_customers: true,
-  change_prices: false,
-  view_reports: false,
-  manage_staff: false,
-  change_settings: false,
-  use_ai: false
-};
+const DEFAULT_PERMISSIONS = normalizePermissions({ modules: DEFAULT_MODULES });
+
+function buildPermissions(input = {}) {
+  const raw = input && typeof input === 'object' ? input : {};
+  const hasModules = raw.modules && typeof raw.modules === 'object';
+  const { modules: _ignored, ...legacyInput } = raw;
+  const base = { ...DEFAULT_PERMISSIONS, ...legacyInput };
+  delete base.modules;
+  return hasModules
+    ? normalizePermissions({ ...base, modules: raw.modules })
+    : normalizePermissions(base);
+}
+
+function grantsProtectedAccess(permissions) {
+  return hasModulePermission(permissions, 'staff', 'VIEW') ||
+    hasModulePermission(permissions, 'settings', 'VIEW');
+}
 
 function generateStaffId() {
   const row = db.prepare(`
@@ -67,15 +77,11 @@ function staffRow(shopId, staffRowId) {
 
 function serializeStaff(row) {
   if (!row) return null;
-  let permissions = {};
-  try {
-    permissions = JSON.parse(row.permissions_json || '{}');
-  } catch (e) {
-    permissions = {};
-  }
+  const permissions = parsePermissions(row.permissions_json);
   return {
     ...row,
     permissions,
+    modules: permissions.modules,
     is_active: !!row.is_active,
     account_active: row.account_active !== 0
   };
@@ -86,7 +92,7 @@ function canGrantProtectedPermission(req) {
 }
 
 // List staff members for this shop
-router.get('/', authenticateToken, requireShopAccess('manage_staff'), (req, res) => {
+router.get('/', authenticateToken, requireShopAccess('staff:view'), (req, res) => {
   try {
     const shopId = req.shop.id;
     const activeOnly = req.query.activeOnly === '1' || req.query.activeOnly === 'true';
@@ -114,7 +120,7 @@ router.get('/', authenticateToken, requireShopAccess('manage_staff'), (req, res)
 });
 
 // Add or invite a staff member to this shop
-router.post('/invite', authenticateToken, requireShopAccess('manage_staff'), async (req, res) => {
+router.post('/invite', authenticateToken, requireShopAccess('staff:add'), async (req, res) => {
   try {
     const shopId = req.shop.id;
     const {
@@ -122,6 +128,7 @@ router.post('/invite', authenticateToken, requireShopAccess('manage_staff'), asy
       email,
       phone,
       tempPassword,
+      password,
       permissions,
       role = 'STAFF',
       locationId,
@@ -130,6 +137,11 @@ router.post('/invite', authenticateToken, requireShopAccess('manage_staff'), asy
 
     if (!email || !fullName) {
       return res.status(400).json({ error: 'Full name and email are required' });
+    }
+
+    const desiredPassword = tempPassword || password || null;
+    if (desiredPassword && String(desiredPassword).length < 6) {
+      return res.status(400).json({ error: 'Password / PIN must be at least 6 characters long' });
     }
 
     const normalizedRole = String(role).toUpperCase();
@@ -150,28 +162,26 @@ router.post('/invite', authenticateToken, requireShopAccess('manage_staff'), asy
       }
     }
 
-    const cleanPermissions = { ...DEFAULT_PERMISSIONS, ...(permissions || {}) };
-    if (!canGrantProtectedPermission(req)) {
-      if (cleanPermissions.manage_staff || cleanPermissions.change_settings) {
-        return res.status(403).json({ error: 'Only the shop owner can grant staff-management or settings permissions' });
-      }
+    const cleanPermissions = buildPermissions(permissions);
+    if (!canGrantProtectedPermission(req) && grantsProtectedAccess(cleanPermissions)) {
+      return res.status(403).json({ error: 'Only the shop owner can grant staff-management or settings permissions' });
     }
 
     const requestedStaffId = staffId ? String(staffId).trim().toUpperCase() : null;
     if (requestedStaffId) {
-      const ownerOfId = db.prepare('SELECT id, email FROM users WHERE staff_id = ?').get(requestedStaffId);
-      if (ownerOfId && ownerOfId.email !== cleanEmail) {
+      const ownerOfId = db.prepare('SELECT id, email FROM users WHERE upper(staff_id) = ?').get(requestedStaffId);
+      if (ownerOfId && ownerOfId.email.toLowerCase() !== cleanEmail) {
         return res.status(409).json({ error: `Staff ID ${requestedStaffId} is already in use` });
       }
     }
 
-    let user = db.prepare('SELECT * FROM users WHERE email = ?').get(cleanEmail);
+    let user = db.prepare('SELECT * FROM users WHERE lower(email) = lower(?)').get(cleanEmail);
     let userId;
     let createdNow = false;
     let generatedPassword = null;
 
     if (!user) {
-      const pwd = tempPassword || 'Staff@123';
+      const pwd = desiredPassword || 'Staff@123';
       const salt = bcrypt.genSaltSync(10);
       const passwordHash = bcrypt.hashSync(pwd, salt);
       const newStaffId = requestedStaffId || generateStaffId();
@@ -184,13 +194,13 @@ router.post('/invite', authenticateToken, requireShopAccess('manage_staff'), asy
       userId = userResult.lastInsertRowid;
       user = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
       createdNow = true;
-      generatedPassword = tempPassword ? null : 'Staff@123';
+      generatedPassword = desiredPassword ? null : 'Staff@123';
     } else {
       if (user.role === 'OWNER') {
         return res.status(409).json({ error: 'This email belongs to a shop owner account and cannot be added as staff' });
       }
       userId = user.id;
-      if (requestedStaffId && user.staff_id && requestedStaffId !== user.staff_id) {
+      if (requestedStaffId && user.staff_id && requestedStaffId !== String(user.staff_id).toUpperCase()) {
         return res.status(409).json({ error: 'This user already has a different staff ID' });
       }
       if (!user.staff_id) {
@@ -202,6 +212,12 @@ router.post('/invite', authenticateToken, requireShopAccess('manage_staff'), asy
       }
       if (phone !== undefined && phone !== null) {
         db.prepare('UPDATE users SET phone = ? WHERE id = ?').run(phone || null, userId);
+      }
+      if (desiredPassword) {
+        const salt = bcrypt.genSaltSync(10);
+        const passwordHash = bcrypt.hashSync(String(desiredPassword), salt);
+        db.prepare('UPDATE users SET password_hash = ?, token_version = COALESCE(token_version, 0) + 1 WHERE id = ?')
+          .run(passwordHash, userId);
       }
     }
 
@@ -254,7 +270,7 @@ router.post('/invite', authenticateToken, requireShopAccess('manage_staff'), asy
 });
 
 // Update staff information, role, location, permissions and status
-router.put('/:staffId', authenticateToken, requireShopAccess('manage_staff'), (req, res) => {
+router.put('/:staffId', authenticateToken, requireShopAccess('staff:edit'), (req, res) => {
   try {
     const shopId = req.shop.id;
     const staffId = req.params.staffId;
@@ -266,8 +282,15 @@ router.put('/:staffId', authenticateToken, requireShopAccess('manage_staff'), (r
       role,
       locationId,
       isActive,
+      tempPassword,
+      password,
       staffId: employeeId
     } = req.body;
+
+    const desiredPassword = tempPassword || password || null;
+    if (desiredPassword && String(desiredPassword).length < 6) {
+      return res.status(400).json({ error: 'Password / PIN must be at least 6 characters long' });
+    }
 
     const staff = db.prepare(`
       SELECT su.*, u.email AS current_email, u.role AS account_role
@@ -281,6 +304,10 @@ router.put('/:staffId', authenticateToken, requireShopAccess('manage_staff'), (r
 
     if (req.userShopRole !== 'OWNER' && staff.role === 'ADMIN') {
       return res.status(403).json({ error: 'Only the owner can modify an administrator account' });
+    }
+
+    if (req.userShopRole !== 'OWNER' && grantsProtectedAccess(parsePermissions(staff.permissions_json))) {
+      return res.status(403).json({ error: 'Only the shop owner can modify a staff member with staff-management or settings access' });
     }
 
     const normalizedRole = role ? String(role).toUpperCase() : null;
@@ -300,16 +327,15 @@ router.put('/:staffId', authenticateToken, requireShopAccess('manage_staff'), (r
 
     let cleanPermissions = null;
     if (permissions !== undefined) {
-      cleanPermissions = { ...DEFAULT_PERMISSIONS, ...permissions };
-      if (!canGrantProtectedPermission(req) &&
-          (cleanPermissions.manage_staff || cleanPermissions.change_settings)) {
+      cleanPermissions = buildPermissions(permissions);
+      if (!canGrantProtectedPermission(req) && grantsProtectedAccess(cleanPermissions)) {
         return res.status(403).json({ error: 'Only the shop owner can grant staff-management or settings permissions' });
       }
     }
 
     if (email) {
       const cleanEmail = email.toLowerCase().trim();
-      const other = db.prepare('SELECT id FROM users WHERE email = ? AND id <> ?').get(cleanEmail, staff.user_id);
+      const other = db.prepare('SELECT id FROM users WHERE lower(email) = lower(?) AND id <> ?').get(cleanEmail, staff.user_id);
       if (other) {
         return res.status(409).json({ error: 'Another account already uses this email address' });
       }
@@ -318,7 +344,7 @@ router.put('/:staffId', authenticateToken, requireShopAccess('manage_staff'), (r
 
     if (employeeId) {
       const cleanEmployeeId = String(employeeId).trim().toUpperCase();
-      const other = db.prepare('SELECT id FROM users WHERE staff_id = ? AND id <> ?').get(cleanEmployeeId, staff.user_id);
+      const other = db.prepare('SELECT id FROM users WHERE upper(staff_id) = ? AND id <> ?').get(cleanEmployeeId, staff.user_id);
       if (other) {
         return res.status(409).json({ error: `Staff ID ${cleanEmployeeId} is already in use` });
       }
@@ -332,6 +358,13 @@ router.put('/:staffId', authenticateToken, requireShopAccess('manage_staff'), (r
         phone !== undefined ? (phone || null) : current.phone,
         staff.user_id
       );
+    }
+
+    if (desiredPassword) {
+      const salt = bcrypt.genSaltSync(10);
+      const passwordHash = bcrypt.hashSync(String(desiredPassword), salt);
+      db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(passwordHash, staff.user_id);
+      revokeSessions(staff.user_id);
     }
 
     const nextActive = isActive !== undefined ? (isActive ? 1 : 0) : staff.is_active;
@@ -369,7 +402,7 @@ router.put('/:staffId', authenticateToken, requireShopAccess('manage_staff'), (r
 });
 
 // Revoke access (keeps the record for audit, disables login and invalidates sessions)
-router.post('/:staffId/revoke', authenticateToken, requireShopAccess('manage_staff'), (req, res) => {
+router.post('/:staffId/revoke', authenticateToken, requireShopAccess('staff:full'), (req, res) => {
   try {
     const shopId = req.shop.id;
     const staffId = req.params.staffId;
@@ -395,7 +428,7 @@ router.post('/:staffId/revoke', authenticateToken, requireShopAccess('manage_sta
 });
 
 // Restore access for a previously revoked staff member
-router.post('/:staffId/activate', authenticateToken, requireShopAccess('manage_staff'), (req, res) => {
+router.post('/:staffId/activate', authenticateToken, requireShopAccess('staff:full'), (req, res) => {
   try {
     const shopId = req.shop.id;
     const staffId = req.params.staffId;
@@ -416,7 +449,7 @@ router.post('/:staffId/activate', authenticateToken, requireShopAccess('manage_s
 });
 
 // Remove staff member from this shop (history is preserved in stock_transactions)
-router.delete('/:staffId', authenticateToken, requireShopAccess('manage_staff'), (req, res) => {
+router.delete('/:staffId', authenticateToken, requireShopAccess('staff:full'), (req, res) => {
   try {
     const shopId = req.shop.id;
     const staffId = req.params.staffId;
@@ -445,7 +478,7 @@ router.delete('/:staffId', authenticateToken, requireShopAccess('manage_staff'),
 });
 
 // Activity audit trail for a staff member (authorized administrators only)
-router.get('/:staffId/activity', authenticateToken, requireShopAccess('manage_staff'), (req, res) => {
+router.get('/:staffId/activity', authenticateToken, requireShopAccess('staff:view'), (req, res) => {
   try {
     const shopId = req.shop.id;
     const staffId = req.params.staffId;

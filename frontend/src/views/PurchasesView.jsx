@@ -14,9 +14,10 @@ const emptyLine = () => ({
 });
 
 export default function PurchasesView() {
-  const { currentShop, can, t } = useAuth();
+  const { currentShop, canModule, t } = useAuth();
   const currency = currentShop?.currency || 'INR (₹)';
-  const canManage = can('stock_in');
+  const canAdd = canModule('inventory', 'add');
+  const canVoid = canModule('inventory', 'full');
 
   const [purchases, setPurchases] = useState([]);
   const [suppliers, setSuppliers] = useState([]);
@@ -181,7 +182,7 @@ export default function PurchasesView() {
           <h2 className="text-2xl font-black text-slate-900 tracking-tight">{t('purchase.title')}</h2>
           <p className="text-xs text-slate-500 mt-0.5">{t('purchase.subtitle')}</p>
         </div>
-        {canManage && (
+        {canAdd && (
           <button onClick={openForm} className="flex items-center gap-2 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-md shadow-emerald-600/20 transition active:scale-95">
             <Plus className="w-4 h-4" /> {t('purchase.new')}
           </button>
@@ -260,7 +261,7 @@ export default function PurchasesView() {
                       )}
                     </td>
                     <td className="px-4 py-2.5 text-right whitespace-nowrap">
-                      {canManage && !p.is_voided && (
+                      {canVoid && !p.is_voided && (
                         <button onClick={() => setVoiding(p)} className="p-1.5 text-slate-400 hover:text-rose-600" title={t('purchase.void')}><Ban className="w-4 h-4" /></button>
                       )}
                     </td>

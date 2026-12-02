@@ -6,36 +6,72 @@ import {
   X, Pencil, Trash2, MapPin, Hash, Loader2, UserX, UserCheck
 } from 'lucide-react';
 
-const DEFAULT_PERMISSIONS = {
-  view_inventory: true,
-  add_products: false,
-  add_locations: false,
-  stock_in: true,
-  stock_out: true,
-  manage_customers: true,
-  change_prices: false,
-  view_reports: false,
-  manage_staff: false,
-  change_settings: false,
-  use_ai: false
-};
-
-const permissionList = [
-  { key: 'view_inventory', label: 'View Inventory Catalog', desc: 'Browse products, current quantities, and locations' },
-  { key: 'add_products', label: 'Add & Edit Products', desc: 'Create, edit, and delete catalog entries' },
-  { key: 'add_locations', label: 'Add & Manage Locations', desc: 'Create sections, racks, shelves, and set capacity' },
-  { key: 'stock_in', label: 'Record Stock-In', desc: 'Receive deliveries, create batches, and assign shelves' },
-  { key: 'stock_out', label: 'Record Stock-Out / Sales', desc: 'Process sales and dispatch stock' },
-  { key: 'manage_customers', label: 'Manage Customers & Billing', desc: 'Register customers, run POS billing, and view purchase history' },
-  { key: 'change_prices', label: 'Change Prices', desc: 'Revise purchase costs and retail selling prices' },
-  { key: 'view_reports', label: 'View Reports & Valuation', desc: 'Inspect stock valuation and sales velocity analytics' },
-  { key: 'manage_staff', label: 'Manage Staff Accounts', desc: 'Invite workers and assign permission policies' },
-  { key: 'change_settings', label: 'Change Shop Settings', desc: 'Edit store details, backup data, and inventory rules' },
-  { key: 'use_ai', label: 'Use AI Analytics', desc: 'Ask Gemini AI questions and generate AI reports' }
+const LEVEL_OPTIONS = [
+  { value: 'NONE', label: 'No Access' },
+  { value: 'VIEW', label: 'View Only' },
+  { value: 'ADD', label: 'View + Add' },
+  { value: 'EDIT', label: 'View + Add + Edit' },
+  { value: 'FULL', label: 'Full Access' }
 ];
 
+const MODULES = [
+  { key: 'dashboard', label: 'Dashboard', desc: 'Overview metrics and quick actions', readOnly: true },
+  { key: 'products', label: 'Products & Categories', desc: 'Catalog, categories, suppliers, and pricing' },
+  { key: 'inventory', label: 'Inventory', desc: 'Stock in, stock out, transfers, returns, and adjustments' },
+  { key: 'billing', label: 'Billing & POS', desc: 'POS sales, invoices, self-scan verification, and voiding' },
+  { key: 'locations', label: 'Locations & Shelves', desc: 'Sections, racks, shelves, and capacity' },
+  { key: 'batches', label: 'Batches', desc: 'Batch records and batch QR labels' },
+  { key: 'expiry', label: 'Expiry & Alerts', desc: 'Expiry warnings and stock alerts' },
+  { key: 'customers', label: 'Customers', desc: 'Customer records and purchase history' },
+  { key: 'reports', label: 'Reports & Analytics', desc: 'Stock, sales, GST, and valuation reports', readOnly: true },
+  { key: 'staff', label: 'Staff Management', desc: 'Invite staff and assign permissions' },
+  { key: 'settings', label: 'Shop Settings', desc: 'Store details, branches, backup, and rules' },
+  { key: 'ai', label: 'AI Analytics', desc: 'Gemini AI insights and reports', readOnly: true }
+];
+
+const DEFAULT_MODULES = {
+  dashboard: 'VIEW',
+  products: 'VIEW',
+  inventory: 'EDIT',
+  billing: 'EDIT',
+  locations: 'VIEW',
+  batches: 'VIEW',
+  expiry: 'VIEW',
+  customers: 'EDIT',
+  reports: 'NONE',
+  staff: 'NONE',
+  settings: 'NONE',
+  ai: 'NONE'
+};
+
+const LEVEL_LABELS = Object.fromEntries(LEVEL_OPTIONS.map((o) => [o.value, o.label]));
+
+function modulesFromStaff(staff) {
+  if (staff?.modules && typeof staff.modules === 'object') {
+    return { ...DEFAULT_MODULES, ...staff.modules };
+  }
+  const p = staff?.permissions || {};
+  return {
+    dashboard: p.view_inventory || p.view_reports ? 'VIEW' : 'NONE',
+    products: p.add_products ? 'EDIT' : p.view_inventory ? 'VIEW' : 'NONE',
+    inventory: p.stock_in && p.stock_out ? 'EDIT' : (p.stock_in || p.stock_out) ? 'ADD' : p.view_inventory ? 'VIEW' : 'NONE',
+    billing: p.stock_out ? (p.manage_customers ? 'EDIT' : 'ADD') : p.manage_customers ? 'VIEW' : p.view_inventory ? 'VIEW' : 'NONE',
+    locations: p.add_locations ? 'EDIT' : p.view_inventory ? 'VIEW' : 'NONE',
+    batches: p.stock_in ? 'EDIT' : p.view_inventory ? 'VIEW' : 'NONE',
+    expiry: p.stock_in ? 'EDIT' : p.view_inventory ? 'VIEW' : 'NONE',
+    customers: p.manage_customers ? 'EDIT' : 'NONE',
+    reports: p.view_reports ? 'VIEW' : 'NONE',
+    staff: p.manage_staff ? 'FULL' : 'NONE',
+    settings: p.change_settings ? 'FULL' : 'NONE',
+    ai: p.use_ai ? 'VIEW' : 'NONE'
+  };
+}
+
 export default function StaffView() {
-  const { currentShop, isOwner, user, t } = useAuth();
+  const { currentShop, isOwner, canModule, user, t } = useAuth();
+  const canAddStaff = canModule('staff', 'add');
+  const canEditStaff = canModule('staff', 'edit');
+  const canFullStaff = canModule('staff', 'full');
 
   const [staff, setStaff] = useState([]);
   const [locations, setLocations] = useState([]);
@@ -50,7 +86,7 @@ export default function StaffView() {
 
   const [form, setForm] = useState({
     fullName: '', email: '', phone: '', tempPassword: 'Staff@123',
-    employeeId: '', role: 'STAFF', locationId: '', isActive: true, permissions: { ...DEFAULT_PERMISSIONS }
+    employeeId: '', role: 'STAFF', locationId: '', isActive: true, modules: { ...DEFAULT_MODULES }
   });
 
   const [confirmAction, setConfirmAction] = useState(null);
@@ -92,7 +128,7 @@ export default function StaffView() {
     setEditingStaff(null);
     setForm({
       fullName: '', email: '', phone: '', tempPassword: 'Staff@123',
-      employeeId: '', role: 'STAFF', locationId: '', isActive: true, permissions: { ...DEFAULT_PERMISSIONS }
+      employeeId: '', role: 'STAFF', locationId: '', isActive: true, modules: { ...DEFAULT_MODULES }
     });
     setFormError(null);
     setFormOpen(true);
@@ -109,16 +145,16 @@ export default function StaffView() {
       role: s.role || 'STAFF',
       locationId: s.location_id ? String(s.location_id) : '',
       isActive: !!s.is_active,
-      permissions: { ...DEFAULT_PERMISSIONS, ...(s.permissions || {}) }
+      modules: modulesFromStaff(s)
     });
     setFormError(null);
     setFormOpen(true);
   };
 
   const updateForm = (key, value) => setForm((prev) => ({ ...prev, [key]: value }));
-  const togglePermission = (key) => setForm((prev) => ({
+  const updateModule = (key, value) => setForm((prev) => ({
     ...prev,
-    permissions: { ...prev.permissions, [key]: !prev.permissions[key] }
+    modules: { ...prev.modules, [key]: value }
   }));
 
   const handleSubmit = async (e) => {
@@ -132,12 +168,13 @@ export default function StaffView() {
         phone: form.phone || null,
         role: form.role,
         locationId: form.locationId ? Number(form.locationId) : null,
-        permissions: form.permissions,
+        permissions: { modules: form.modules },
         staffId: form.employeeId || undefined
       };
 
       if (editingStaff) {
         payload.isActive = form.isActive;
+        if (form.tempPassword) payload.tempPassword = form.tempPassword;
         const res = await apiRequest(`/staff/${editingStaff.staff_id}`, 'PUT', payload);
         showNotice('success', res.message || t('staff.updated'));
       } else {
@@ -146,10 +183,9 @@ export default function StaffView() {
         const emailNote = res.inviteEmail?.sent
           ? ' Invitation email sent.'
           : ' Invitation email was not sent (SMTP not configured); share the temporary password securely.';
-        showNotice('success', `${res.message || t('staff.added')}${emailNote}`);
-        if (res.tempPassword) {
-          showNotice('success', `${t('staff.added')} · ${t('staff.tempPassword')}: ${res.tempPassword}`);
-        }
+        const staffId = res.staff?.employee_id ? ` Staff ID: ${res.staff.employee_id}.` : '';
+        const password = res.tempPassword ? ` ${t('staff.tempPassword')}: ${res.tempPassword}.` : '';
+        showNotice('success', `${res.message || t('staff.added')}${staffId}${password}${emailNote}`);
       }
       setFormOpen(false);
       await fetchStaff();
@@ -201,13 +237,15 @@ export default function StaffView() {
           <p className="text-xs text-slate-500 mt-1">{t('staff.subtitle')}</p>
         </div>
 
-        <button
-          onClick={openAddModal}
-          className="flex items-center gap-1.5 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-xs transition active:scale-95"
-        >
-          <UserPlus className="w-4 h-4" />
-          <span>{t('staff.add')}</span>
-        </button>
+        {canAddStaff && (
+          <button
+            onClick={openAddModal}
+            className="flex items-center gap-1.5 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-xs transition active:scale-95"
+          >
+            <UserPlus className="w-4 h-4" />
+            <span>{t('staff.add')}</span>
+          </button>
+        )}
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -264,6 +302,7 @@ export default function StaffView() {
           <div className="divide-y divide-slate-100">
             {staff.map((s) => {
               const isSelf = String(s.user_id) === String(user?.id);
+              const staffModules = modulesFromStaff(s);
               return (
                 <div key={s.staff_id} className="p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 hover:bg-slate-50/70 transition">
                   <div className="flex items-start gap-3.5 min-w-0">
@@ -301,22 +340,28 @@ export default function StaffView() {
 
                   <div className="flex flex-col lg:items-end gap-2 flex-shrink-0">
                     <div className="flex flex-wrap gap-1 max-w-md justify-start lg:justify-end">
-                      {Object.entries(s.permissions || {}).map(([key, val]) => val && (
-                        <span key={key} className="px-2 py-0.5 bg-emerald-50 text-emerald-800 rounded text-[10px] font-medium border border-emerald-200/60">
-                          {key.replace(/_/g, ' ')}
-                        </span>
-                      ))}
+                      {MODULES.map((m) => {
+                        const level = staffModules[m.key];
+                        if (!level || level === 'NONE') return null;
+                        return (
+                          <span key={m.key} className="px-2 py-0.5 bg-emerald-50 text-emerald-800 rounded text-[10px] font-medium border border-emerald-200/60">
+                            {m.label}: {LEVEL_LABELS[level] || level}
+                          </span>
+                        );
+                      })}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <button
-                        onClick={() => openEditModal(s)}
-                        className="p-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-lg transition"
-                        title={t('staff.edit')}
-                      >
-                        <Pencil className="w-3.5 h-3.5" />
-                      </button>
-                      {s.is_active ? (
+                      {canEditStaff && (
+                        <button
+                          onClick={() => openEditModal(s)}
+                          className="p-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-lg transition"
+                          title={t('staff.edit')}
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                      {canFullStaff && (s.is_active ? (
                         <button
                           onClick={() => setConfirmAction({ type: 'revoke', staff: s })}
                           disabled={isSelf}
@@ -333,15 +378,17 @@ export default function StaffView() {
                         >
                           <UserCheck className="w-3.5 h-3.5" />
                         </button>
+                      ))}
+                      {canFullStaff && (
+                        <button
+                          onClick={() => setConfirmAction({ type: 'remove', staff: s })}
+                          disabled={isSelf}
+                          className="p-1.5 bg-slate-100 hover:bg-rose-100 text-slate-600 hover:text-rose-700 rounded-lg transition disabled:opacity-40 disabled:cursor-not-allowed"
+                          title={t('staff.remove')}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
                       )}
-                      <button
-                        onClick={() => setConfirmAction({ type: 'remove', staff: s })}
-                        disabled={isSelf}
-                        className="p-1.5 bg-slate-100 hover:bg-rose-100 text-slate-600 hover:text-rose-700 rounded-lg transition disabled:opacity-40 disabled:cursor-not-allowed"
-                        title={t('staff.remove')}
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
                     </div>
                   </div>
                 </div>
@@ -464,45 +511,71 @@ export default function StaffView() {
                   <p className="text-[10px] text-slate-400 mt-1">The staff member can change this after signing in.</p>
                 </div>
               ) : (
-                <label className="flex items-center gap-2 p-3 bg-slate-50 rounded-xl border border-slate-200 cursor-pointer">
-                  <input
-                    type="checkbox" checked={form.isActive}
-                    onChange={(e) => updateForm('isActive', e.target.checked)}
-                    className="rounded text-emerald-600 focus:ring-emerald-500"
-                  />
-                  <span className="text-xs font-semibold text-slate-700">{t('staff.accountActive')}</span>
-                </label>
+                <div className="space-y-3">
+                  <label className="flex items-center gap-2 p-3 bg-slate-50 rounded-xl border border-slate-200 cursor-pointer">
+                    <input
+                      type="checkbox" checked={form.isActive}
+                      onChange={(e) => updateForm('isActive', e.target.checked)}
+                      className="rounded text-emerald-600 focus:ring-emerald-500"
+                    />
+                    <span className="text-xs font-semibold text-slate-700">{t('staff.accountActive')}</span>
+                  </label>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">Reset password / PIN (optional)</label>
+                    <input
+                      type="text" value={form.tempPassword}
+                      onChange={(e) => updateForm('tempPassword', e.target.value)}
+                      placeholder="Leave blank to keep the current password"
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono"
+                    />
+                    <p className="text-[10px] text-slate-400 mt-1">Setting a new password signs this staff member out of all devices.</p>
+                  </div>
+                </div>
               )}
 
               <div className="pt-1">
                 <label className="block text-xs font-bold text-slate-800 mb-2 uppercase tracking-wider">
                   {t('staff.permissionsMatrix')}
                 </label>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-3 bg-slate-50 rounded-2xl border border-slate-200">
-                  {permissionList.map((p) => {
-                    const ownerOnly = p.key === 'manage_staff' || p.key === 'change_settings';
-                    const disabled = ownerOnly && !isOwner;
+                <div className="space-y-2 p-3 bg-slate-50 rounded-2xl border border-slate-200">
+                  {MODULES.map((m) => {
+                    const ownerOnly = m.key === 'staff' || m.key === 'settings';
+                    const disabled = (ownerOnly && !isOwner) || (editingStaff?.role === 'ADMIN' && !isOwner);
+                    const options = m.readOnly
+                      ? LEVEL_OPTIONS.filter((o) => o.value === 'NONE' || o.value === 'VIEW')
+                      : LEVEL_OPTIONS;
                     return (
-                      <label
-                        key={p.key}
-                        className={`flex items-start gap-2.5 p-2 rounded-lg transition ${
-                          disabled ? 'opacity-50 cursor-not-allowed' : 'hover:bg-white cursor-pointer'
+                      <div
+                        key={m.key}
+                        className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2.5 rounded-xl ${
+                          disabled ? 'opacity-50' : 'bg-white'
                         }`}
                       >
-                        <input
-                          type="checkbox"
-                          checked={!!form.permissions[p.key]}
-                          onChange={() => togglePermission(p.key)}
-                          disabled={disabled}
-                          className="mt-0.5 rounded text-emerald-600 focus:ring-emerald-500"
-                        />
-                        <div>
-                          <div className="text-xs font-semibold text-slate-800">{p.label}</div>
-                          <div className="text-[10px] text-slate-400">{p.desc}</div>
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-slate-800">
+                            {m.label}
+                            {m.readOnly && (
+                              <span className="ml-2 text-[9px] font-bold uppercase tracking-wider text-slate-400">Read-only</span>
+                            )}
+                          </div>
+                          <div className="text-[10px] text-slate-400">{m.desc}</div>
                         </div>
-                      </label>
+                        <select
+                          value={form.modules[m.key] || 'NONE'}
+                          onChange={(e) => updateModule(m.key, e.target.value)}
+                          disabled={disabled}
+                          className="w-full sm:w-48 px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-[11px] font-medium disabled:cursor-not-allowed"
+                        >
+                          {options.map((o) => (
+                            <option key={o.value} value={o.value}>{o.label}</option>
+                          ))}
+                        </select>
+                      </div>
                     );
                   })}
+                  <p className="text-[10px] text-slate-400 px-1">
+                    Only the shop owner can grant Staff Management or Shop Settings access. Dashboard, Reports, and AI are limited to View.
+                  </p>
                 </div>
               </div>
 

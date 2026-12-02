@@ -7,7 +7,7 @@ import {
 } from 'lucide-react';
 
 export default function PricingView() {
-  const { currentShop, can } = useAuth();
+  const { currentShop, canModule } = useAuth();
 
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -155,7 +155,7 @@ export default function PricingView() {
                       <td className="py-3.5 px-4 text-right">
                         <div className="flex items-center justify-end gap-1.5 font-semibold text-slate-700">
                           <span>₹{p.purchase_price}</span>
-                          {can('change_prices') && (
+                          {canModule('products', 'edit') && (
                             <button
                               onClick={() => handleOpenEdit(p, 'PURCHASE')}
                               className="text-slate-400 hover:text-slate-700 p-0.5"
@@ -171,7 +171,7 @@ export default function PricingView() {
                       <td className="py-3.5 px-4 text-right">
                         <div className="flex items-center justify-end gap-1.5 font-bold text-slate-900">
                           <span className="text-emerald-700">₹{p.selling_price}</span>
-                          {can('change_prices') && (
+                          {canModule('products', 'edit') && (
                             <button
                               onClick={() => handleOpenEdit(p, 'SELLING')}
                               className="text-slate-400 hover:text-slate-700 p-0.5"

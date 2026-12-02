@@ -53,7 +53,7 @@ router.post('/', authenticateToken, (req, res) => {
 });
 
 // Step 4: Choose an Inventory Setup Method
-router.post('/:shopId/setup-method', authenticateToken, requireShopAccess('change_settings'), (req, res) => {
+router.post('/:shopId/setup-method', authenticateToken, requireShopAccess('settings:edit'), (req, res) => {
   try {
     const { method } = req.body; // 'SCRATCH', 'IMPORT', 'SAMPLE'
 
@@ -106,7 +106,7 @@ router.get('/:shopId', authenticateToken, requireShopAccess(), (req, res) => {
 });
 
 // Update Shop Details & Settings
-router.put('/:shopId', authenticateToken, requireShopAccess('change_settings'), (req, res) => {
+router.put('/:shopId', authenticateToken, requireShopAccess('settings:edit'), (req, res) => {
   try {
     const { name, ownerName, address, branchesCount, currency, settings } = req.body;
     const shopId = req.params.shopId;

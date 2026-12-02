@@ -5,7 +5,7 @@ import { authenticateToken, requireShopAccess } from '../middleware/auth.js';
 const router = express.Router();
 
 // Get full shop structure: Sections with their locations and occupancy
-router.get('/', authenticateToken, requireShopAccess('view_inventory'), (req, res) => {
+router.get('/', authenticateToken, requireShopAccess('locations:view'), (req, res) => {
   try {
     const shopId = req.shop.id;
 
@@ -48,7 +48,7 @@ router.get('/', authenticateToken, requireShopAccess('view_inventory'), (req, re
 });
 
 // Add Section
-router.post('/sections', authenticateToken, requireShopAccess('add_locations'), (req, res) => {
+router.post('/sections', authenticateToken, requireShopAccess('locations:add'), (req, res) => {
   try {
     const { name, description } = req.body;
     const shopId = req.shop.id;
@@ -71,7 +71,7 @@ router.post('/sections', authenticateToken, requireShopAccess('add_locations'), 
 });
 
 // Update Section
-router.put('/sections/:id', authenticateToken, requireShopAccess('add_locations'), (req, res) => {
+router.put('/sections/:id', authenticateToken, requireShopAccess('locations:edit'), (req, res) => {
   try {
     const { name, description } = req.body;
     const sectionId = req.params.id;
@@ -98,7 +98,7 @@ router.put('/sections/:id', authenticateToken, requireShopAccess('add_locations'
 });
 
 // Add Location (Rack, Shelf, Bin, Pallet, etc.)
-router.post('/', authenticateToken, requireShopAccess('add_locations'), (req, res) => {
+router.post('/', authenticateToken, requireShopAccess('locations:add'), (req, res) => {
   try {
     const { sectionId, name, code, type, capacity = 100, capacityUnit = 'Units', parentLocationId } = req.body;
     const shopId = req.shop.id;
@@ -140,7 +140,7 @@ router.post('/', authenticateToken, requireShopAccess('add_locations'), (req, re
 
 // Delete a section. Locations inside it are preserved and become unassigned,
 // so no stock, shelf or history data is ever lost.
-router.delete('/sections/:id', authenticateToken, requireShopAccess('add_locations'), (req, res) => {
+router.delete('/sections/:id', authenticateToken, requireShopAccess('locations:full'), (req, res) => {
   try {
     const sectionId = req.params.id;
     const shopId = req.shop.id;
@@ -171,7 +171,7 @@ router.delete('/sections/:id', authenticateToken, requireShopAccess('add_locatio
 });
 
 // Update Location
-router.put('/:id', authenticateToken, requireShopAccess('add_locations'), (req, res) => {
+router.put('/:id', authenticateToken, requireShopAccess('locations:edit'), (req, res) => {
   try {
     const { sectionId, name, code, type, capacity, capacityUnit } = req.body;
     const locationId = req.params.id;
@@ -211,7 +211,7 @@ router.put('/:id', authenticateToken, requireShopAccess('add_locations'), (req, 
 });
 
 // Deactivate Location
-router.delete('/:id', authenticateToken, requireShopAccess('add_locations'), (req, res) => {
+router.delete('/:id', authenticateToken, requireShopAccess('locations:full'), (req, res) => {
   try {
     const locationId = req.params.id;
     const shopId = req.shop.id;
@@ -237,7 +237,7 @@ router.delete('/:id', authenticateToken, requireShopAccess('add_locations'), (re
 });
 
 // Step 8B: Location QR details - Products and quantities stored at this location
-router.get('/:id/occupancy', authenticateToken, requireShopAccess('view_inventory'), (req, res) => {
+router.get('/:id/occupancy', authenticateToken, requireShopAccess('locations:view'), (req, res) => {
   try {
     const locationId = req.params.id;
     const shopId = req.shop.id;

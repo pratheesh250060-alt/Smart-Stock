@@ -5,7 +5,7 @@ import { authenticateToken, requireShopAccess } from '../middleware/auth.js';
 const router = express.Router();
 
 // Get all categories for a shop (with product counts)
-router.get('/', authenticateToken, requireShopAccess('view_inventory'), (req, res) => {
+router.get('/', authenticateToken, requireShopAccess('products:view'), (req, res) => {
   try {
     const shopId = req.shop.id;
 
@@ -27,7 +27,7 @@ router.get('/', authenticateToken, requireShopAccess('view_inventory'), (req, re
 });
 
 // Create category or subcategory
-router.post('/', authenticateToken, requireShopAccess('add_products'), (req, res) => {
+router.post('/', authenticateToken, requireShopAccess('products:add'), (req, res) => {
   try {
     const { name, description, parentId } = req.body;
     const shopId = req.shop.id;
@@ -54,7 +54,7 @@ router.post('/', authenticateToken, requireShopAccess('add_products'), (req, res
 });
 
 // Rename / Update category
-router.put('/:id', authenticateToken, requireShopAccess('add_products'), (req, res) => {
+router.put('/:id', authenticateToken, requireShopAccess('products:edit'), (req, res) => {
   try {
     const { name, description, parentId } = req.body;
     const categoryId = req.params.id;
@@ -83,7 +83,7 @@ router.put('/:id', authenticateToken, requireShopAccess('add_products'), (req, r
 });
 
 // Safe Delete / Deactivate category: Prompt requirement: "Deleting a category must not automatically delete the products associated with it."
-router.delete('/:id', authenticateToken, requireShopAccess('add_products'), (req, res) => {
+router.delete('/:id', authenticateToken, requireShopAccess('products:full'), (req, res) => {
   try {
     const categoryId = req.params.id;
     const shopId = req.shop.id;

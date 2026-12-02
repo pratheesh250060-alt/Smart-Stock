@@ -5,7 +5,7 @@ import { authenticateToken, requireShopAccess } from '../middleware/auth.js';
 const router = express.Router();
 
 // List all batches for the shop with days-to-expiry calculation
-router.get('/', authenticateToken, requireShopAccess('view_inventory'), (req, res) => {
+router.get('/', authenticateToken, requireShopAccess('batches:view'), (req, res) => {
   try {
     const shopId = req.shop.id;
     const { status, expiringWithinDays } = req.query;
@@ -47,7 +47,7 @@ router.get('/', authenticateToken, requireShopAccess('view_inventory'), (req, re
 // Stock-holding batches are rejected (remove stock via Stock Out/Damage/Transfer first).
 // Batches referenced by transaction history are archived to keep that history intact.
 // Fully unused batches are removed permanently.
-router.delete('/:id', authenticateToken, requireShopAccess('stock_in'), (req, res) => {
+router.delete('/:id', authenticateToken, requireShopAccess('batches:full'), (req, res) => {
   try {
     const shopId = req.shop.id;
     const batch = db.prepare('SELECT * FROM batches WHERE id = ? AND shop_id = ?').get(req.params.id, shopId);
@@ -90,7 +90,7 @@ router.delete('/:id', authenticateToken, requireShopAccess('stock_in'), (req, re
 });
 
 // Step 8C: Batch QR Code lookup details
-router.get('/:id/qr-details', authenticateToken, requireShopAccess('view_inventory'), (req, res) => {
+router.get('/:id/qr-details', authenticateToken, requireShopAccess('batches:view'), (req, res) => {
   try {
     const batchId = req.params.id;
     const shopId = req.shop.id;
