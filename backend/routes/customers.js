@@ -1,6 +1,6 @@
 import express from 'express';
 import db from '../db.js';
-import { authenticateToken, requireShopAccess, resolveBranch } from '../middleware/auth.js';
+import { authenticateToken, requireShopAccess, resolveBranch, resolveBranchFilter } from '../middleware/auth.js';
 import { normalizeMobile } from '../utils/numbering.js';
 
 const router = express.Router();
@@ -18,6 +18,7 @@ router.get('/', authenticateToken, requireShopAccess('customers:view'), (req, re
   try {
     const shopId = req.shop.id;
     const { branchId, search, includeArchived } = req.query;
+    const scopedBranchId = resolveBranchFilter(req, branchId);
 
     let query = `
       SELECT c.*, b.name AS branch_name, b.code AS branch_code,
@@ -29,9 +30,9 @@ router.get('/', authenticateToken, requireShopAccess('customers:view'), (req, re
     `;
     const params = [shopId];
 
-    if (branchId) {
+    if (scopedBranchId) {
       query += ' AND c.branch_id = ?';
-      params.push(branchId);
+      params.push(scopedBranchId);
     }
     if (includeArchived !== 'true') {
       query += ' AND c.is_active = 1';
@@ -46,6 +47,7 @@ router.get('/', authenticateToken, requireShopAccess('customers:view'), (req, re
     const customers = db.prepare(query).all(...params).map(parseCustomer);
     res.json({ customers });
   } catch (err) {
+    if (err.status) return res.status(err.status).json({ error: err.message });
     console.error('List customers error:', err);
     res.status(500).json({ error: 'Failed to fetch customers' });
   }
@@ -91,6 +93,9 @@ router.get('/:id/history', authenticateToken, requireShopAccess('customers:view'
     ).get(req.params.id, shopId);
     if (!customer) {
       return res.status(404).json({ error: 'Customer not found' });
+    }
+    if (req.userBranchId && Number(customer.branch_id) !== Number(req.userBranchId)) {
+      return res.status(403).json({ error: 'You do not have access to this customer\'s branch' });
     }
 
     const branch = db.prepare('SELECT * FROM branches WHERE id = ?').get(customer.branch_id);
@@ -179,6 +184,9 @@ router.put('/:id', authenticateToken, requireShopAccess('customers:edit'), (req,
     if (!customer) {
       return res.status(404).json({ error: 'Customer not found' });
     }
+    if (req.userBranchId && Number(customer.branch_id) !== Number(req.userBranchId)) {
+      return res.status(403).json({ error: 'You do not have access to this customer\'s branch' });
+    }
 
     const { name, mobile, email, address, notes } = req.body;
     if (name !== undefined && !String(name || '').trim()) {
@@ -234,6 +242,9 @@ router.delete('/:id', authenticateToken, requireShopAccess('customers:full'), (r
     ).get(req.params.id, shopId);
     if (!customer) {
       return res.status(404).json({ error: 'Customer not found' });
+    }
+    if (req.userBranchId && Number(customer.branch_id) !== Number(req.userBranchId)) {
+      return res.status(403).json({ error: 'You do not have access to this customer\'s branch' });
     }
 
     const invoiceCount = db.prepare('SELECT COUNT(*) AS c FROM invoices WHERE customer_id = ?').get(customer.id).c;

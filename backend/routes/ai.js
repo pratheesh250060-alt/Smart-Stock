@@ -1,6 +1,8 @@
 import express from 'express';
 import db from '../db.js';
 import { authenticateToken, getAccessibleShops } from '../middleware/auth.js';
+import { hasModulePermission } from '../services/permissions.js';
+import '../loadEnv.js';
 
 const router = express.Router();
 
@@ -10,8 +12,6 @@ const LANGUAGE_NAMES = {
   hi: 'Hindi (हिन्दी)',
   te: 'Telugu (తెలుగు)'
 };
-
-const DEFAULT_AI_PERMISSIONS = ['use_ai', 'view_reports'];
 
 class AIConfigurationError extends Error {}
 
@@ -26,10 +26,11 @@ function resolveScope(req) {
 
   let shops = getAccessibleShops(user);
 
-  // Staff need an AI or reporting permission. Owners always qualify.
+  // Staff need explicit AI Analytics access. Reporting/dashboard access alone
+  // must not unlock AI data or Gemini calls. Owners always qualify.
   shops = shops.filter((shop) =>
     shop.accessRole === 'OWNER' ||
-    DEFAULT_AI_PERMISSIONS.some((permission) => !!shop.permissions?.[permission])
+    hasModulePermission(shop.permissions, 'ai', 'VIEW')
   );
 
   if (!allStores) {
@@ -265,7 +266,7 @@ async function callGemini({ systemInstruction, userText, timeoutMs = 30000 }) {
     throw new AIConfigurationError('Gemini AI is not configured. Set GEMINI_API_KEY on the server.');
   }
 
-  const model = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+  const model = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
   const payload = {
@@ -407,7 +408,7 @@ function scopeSummary(shops) {
 router.get('/status', authenticateToken, (req, res) => {
   res.json({
     configured: !!process.env.GEMINI_API_KEY,
-    model: process.env.GEMINI_MODEL || 'gemini-2.5-flash',
+    model: process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
     supportedLanguages: Object.keys(LANGUAGE_NAMES)
   });
 });

@@ -29,7 +29,6 @@ import ImportInventoryView from './views/ImportInventoryView';
 import QRManagementView from './views/QRManagementView';
 import BillingView from './views/BillingView';
 import BillingHistoryView from './views/BillingHistoryView';
-import SelfScanVerificationView from './views/SelfScanVerificationView';
 import CustomersView from './views/CustomersView';
 import BranchesView from './views/BranchesView';
 import SuppliersView from './views/SuppliersView';
@@ -58,7 +57,6 @@ const VIEW_PERMISSIONS = {
   QR_MANAGEMENT: ['products', 'view'],
   POS: ['billing', 'add'],
   BILLING_HISTORY: ['billing', 'view'],
-  SELF_SCAN: ['billing', 'edit'],
   CUSTOMERS: ['customers', 'view'],
   BRANCHES: ['settings', 'view'],
   SUPPLIERS: ['products', 'view'],
@@ -272,10 +270,6 @@ function AppContent() {
 
           {view === 'BILLING_HISTORY' && (
             <BillingHistoryView />
-          )}
-
-          {view === 'SELF_SCAN' && (
-            <SelfScanVerificationView />
           )}
 
           {view === 'CUSTOMERS' && (

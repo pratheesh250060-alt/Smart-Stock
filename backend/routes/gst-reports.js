@@ -1,6 +1,6 @@
 import express from 'express';
 import db from '../db.js';
-import { authenticateToken, requireShopAccess } from '../middleware/auth.js';
+import { authenticateToken, requireShopAccess, resolveBranchFilter } from '../middleware/auth.js';
 
 const router = express.Router();
 
@@ -12,21 +12,21 @@ function round2(value) {
   return Math.round((Number(value) + Number.EPSILON) * 100) / 100;
 }
 
-function dateFilter(query) {
+function dateFilter(query, scopedBranchId = null) {
   const clauses = [];
   const params = [];
   if (query.startDate) { clauses.push('date(i.created_at) >= date(?)'); params.push(query.startDate); }
   if (query.endDate) { clauses.push('date(i.created_at) <= date(?)'); params.push(query.endDate); }
-  if (query.branchId) { clauses.push('i.branch_id = ?'); params.push(query.branchId); }
+  if (scopedBranchId) { clauses.push('i.branch_id = ?'); params.push(scopedBranchId); }
   return { clauses, params };
 }
 
-function purchaseDateFilter(query) {
+function purchaseDateFilter(query, scopedBranchId = null) {
   const clauses = [];
   const params = [];
   if (query.startDate) { clauses.push('date(p.created_at) >= date(?)'); params.push(query.startDate); }
   if (query.endDate) { clauses.push('date(p.created_at) <= date(?)'); params.push(query.endDate); }
-  if (query.branchId) { clauses.push('p.branch_id = ?'); params.push(query.branchId); }
+  if (scopedBranchId) { clauses.push('p.branch_id = ?'); params.push(scopedBranchId); }
   return { clauses, params };
 }
 
@@ -45,7 +45,8 @@ function commonFilters(query, rateColumn = 'it.tax_rate') {
 router.get('/sales', authenticateToken, requireShopAccess('reports:view'), (req, res) => {
   try {
     const shopId = req.shop.id;
-    const { clauses: dateClauses, params: dateParams } = dateFilter(req.query);
+    const scopedBranchId = resolveBranchFilter(req, req.query.branchId);
+    const { clauses: dateClauses, params: dateParams } = dateFilter(req.query, scopedBranchId);
     const { clauses: itemClauses, params: itemParams } = commonFilters(req.query);
 
     const where = `
@@ -131,6 +132,7 @@ router.get('/sales', authenticateToken, requireShopAccess('reports:view'), (req,
       }
     });
   } catch (err) {
+    if (err.status) return res.status(err.status).json({ error: err.message });
     console.error('GST sales report error:', err);
     res.status(500).json({ error: 'Failed to build sales GST report' });
   }
@@ -141,7 +143,8 @@ router.get('/sales', authenticateToken, requireShopAccess('reports:view'), (req,
 router.get('/purchases', authenticateToken, requireShopAccess('reports:view'), (req, res) => {
   try {
     const shopId = req.shop.id;
-    const { clauses: dateClauses, params: dateParams } = purchaseDateFilter(req.query);
+    const scopedBranchId = resolveBranchFilter(req, req.query.branchId);
+    const { clauses: dateClauses, params: dateParams } = purchaseDateFilter(req.query, scopedBranchId);
     const { clauses: itemClauses, params: itemParams } = commonFilters(req.query, 'it.gst_rate');
 
     const where = `
@@ -217,7 +220,8 @@ router.get('/purchases', authenticateToken, requireShopAccess('reports:view'), (
       }))
     });
   } catch (err) {
-    console.error('GST purchases report error:', err);
+    if (err.status) return res.status(err.status).json({ error: err.message });
+    console.error('GST purchase report error:', err);
     res.status(500).json({ error: 'Failed to build purchase GST report' });
   }
 });
@@ -226,7 +230,8 @@ router.get('/purchases', authenticateToken, requireShopAccess('reports:view'), (
 router.get('/invoices', authenticateToken, requireShopAccess('reports:view'), (req, res) => {
   try {
     const shopId = req.shop.id;
-    const { clauses: dateClauses, params: dateParams } = dateFilter(req.query);
+    const scopedBranchId = resolveBranchFilter(req, req.query.branchId);
+    const { clauses: dateClauses, params: dateParams } = dateFilter(req.query, scopedBranchId);
     const { clauses: itemClauses, params: itemParams } = commonFilters(req.query);
 
     // rate/hsn/supplier filters are item/purchase level — apply via EXISTS
@@ -261,6 +266,7 @@ router.get('/invoices', authenticateToken, requireShopAccess('reports:view'), (r
       }))
     });
   } catch (err) {
+    if (err.status) return res.status(err.status).json({ error: err.message });
     console.error('GST invoice report error:', err);
     res.status(500).json({ error: 'Failed to build invoice GST report' });
   }
@@ -270,6 +276,7 @@ router.get('/invoices', authenticateToken, requireShopAccess('reports:view'), (r
 router.get('/export', authenticateToken, requireShopAccess('reports:view'), (req, res) => {
   try {
     const shopId = req.shop.id;
+    const scopedBranchId = resolveBranchFilter(req, req.query.branchId);
     const type = String(req.query.type || 'sales').toLowerCase();
 
     let rows;
@@ -284,8 +291,9 @@ router.get('/export', authenticateToken, requireShopAccess('reports:view'), (req
         FROM purchase_items it
         JOIN purchases p ON it.purchase_id = p.id
         WHERE it.shop_id = ? AND p.is_voided = 0
+        ${scopedBranchId ? 'AND p.branch_id = ?' : ''}
         ORDER BY p.created_at DESC
-      `).all(shopId);
+      `).all(...[shopId, ...(scopedBranchId ? [scopedBranchId] : [])]);
     } else if (type === 'invoices') {
       headers = ['Invoice No', 'Date', 'Branch', 'Supply Type', 'Branch GSTIN', 'HSN Codes', 'Taxable Value', 'CGST', 'SGST', 'IGST', 'Tax Total', 'Grand Total'];
       rows = db.prepare(`
@@ -296,8 +304,9 @@ router.get('/export', authenticateToken, requireShopAccess('reports:view'), (req
         FROM invoices i
         LEFT JOIN branches b ON i.branch_id = b.id
         WHERE i.shop_id = ? AND i.is_voided = 0
+        ${scopedBranchId ? 'AND i.branch_id = ?' : ''}
         ORDER BY i.created_at DESC
-      `).all(shopId);
+      `).all(...[shopId, ...(scopedBranchId ? [scopedBranchId] : [])]);
     } else if (type === 'hsn') {
       headers = ['HSN Code', 'GST %', 'Units Sold', 'Taxable Value', 'CGST', 'SGST', 'IGST', 'Tax Total'];
       rows = db.prepare(`
@@ -309,9 +318,10 @@ router.get('/export', authenticateToken, requireShopAccess('reports:view'), (req
         FROM invoice_items it
         JOIN invoices i ON it.invoice_id = i.id
         WHERE it.shop_id = ? AND i.is_voided = 0
+        ${scopedBranchId ? 'AND i.branch_id = ?' : ''}
         GROUP BY COALESCE(it.hsn_code, 'UNSPECIFIED'), it.tax_rate
         ORDER BY taxable_value DESC
-      `).all(shopId);
+      `).all(...[shopId, ...(scopedBranchId ? [scopedBranchId] : [])]);
     } else {
       headers = ['GST %', 'Invoices', 'Units', 'Taxable Value', 'CGST', 'SGST', 'IGST', 'Tax Total', 'Line Total'];
       rows = db.prepare(`
@@ -325,9 +335,10 @@ router.get('/export', authenticateToken, requireShopAccess('reports:view'), (req
         FROM invoice_items it
         JOIN invoices i ON it.invoice_id = i.id
         WHERE it.shop_id = ? AND i.is_voided = 0
+        ${scopedBranchId ? 'AND i.branch_id = ?' : ''}
         GROUP BY it.tax_rate
         ORDER BY it.tax_rate ASC
-      `).all(shopId);
+      `).all(...[shopId, ...(scopedBranchId ? [scopedBranchId] : [])]);
     }
 
     const esc = (v) => {
@@ -343,6 +354,7 @@ router.get('/export', authenticateToken, requireShopAccess('reports:view'), (req
     res.setHeader('Content-Disposition', `attachment; filename="gst_${type}_report.csv"`);
     res.send('\uFEFF' + csv);
   } catch (err) {
+    if (err.status) return res.status(err.status).json({ error: err.message });
     console.error('GST export error:', err);
     res.status(500).json({ error: 'Failed to export GST report' });
   }

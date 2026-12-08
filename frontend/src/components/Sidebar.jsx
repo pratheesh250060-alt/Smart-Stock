@@ -5,7 +5,7 @@ import {
   MapPin, Layers, DollarSign, Bell, BarChart3, Users, Settings,
   ChevronDown, ChevronRight, ArrowDownLeft, ArrowUpRight, ArrowRightLeft,
   RotateCcw, History, Sparkles, SlidersHorizontal, HardDriveDownload, Brain,
-  ShoppingCart, ReceiptText, UserRound, Building, Truck, PackagePlus, FileSpreadsheet, ScanLine
+  ShoppingCart, ReceiptText, UserRound, Building, Truck, PackagePlus, FileSpreadsheet
 } from 'lucide-react';
 
 export default function Sidebar({ activeView, onNavigate }) {
@@ -207,12 +207,6 @@ export default function Sidebar({ activeView, onNavigate }) {
                 {canModule('billing', 'add') && (
                   <div onClick={() => onNavigate('POS')} className={subItemClass('POS')}>
                     <span>{t('nav.pos')}</span>
-                  </div>
-                )}
-                {canModule('billing', 'edit') && (
-                  <div onClick={() => onNavigate('SELF_SCAN')} className={subItemClass('SELF_SCAN')}>
-                    <ScanLine className="w-3 h-3 text-emerald-500" />
-                    <span>{t('nav.selfScan')}</span>
                   </div>
                 )}
                 {canModule('billing', 'view') && (

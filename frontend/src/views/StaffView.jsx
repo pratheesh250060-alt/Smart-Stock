@@ -18,7 +18,7 @@ const MODULES = [
   { key: 'dashboard', label: 'Dashboard', desc: 'Overview metrics and quick actions', readOnly: true },
   { key: 'products', label: 'Products & Categories', desc: 'Catalog, categories, suppliers, and pricing' },
   { key: 'inventory', label: 'Inventory', desc: 'Stock in, stock out, transfers, returns, and adjustments' },
-  { key: 'billing', label: 'Billing & POS', desc: 'POS sales, invoices, self-scan verification, and voiding' },
+  { key: 'billing', label: 'Billing & POS', desc: 'POS sales, invoices, and voiding' },
   { key: 'locations', label: 'Locations & Shelves', desc: 'Sections, racks, shelves, and capacity' },
   { key: 'batches', label: 'Batches', desc: 'Batch records and batch QR labels' },
   { key: 'expiry', label: 'Expiry & Alerts', desc: 'Expiry warnings and stock alerts' },

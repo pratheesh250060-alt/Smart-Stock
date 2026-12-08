@@ -27,7 +27,7 @@ const en = {
   'nav.batches': 'Batches & Expiry', 'nav.pricing': 'Pricing & Margins', 'nav.alerts': 'Alerts',
   'nav.reports': 'Reports & Analytics', 'nav.staff': 'Staff Management', 'nav.settings': 'Settings',
   'nav.shopDetails': 'Shop Details & Rules', 'nav.import': 'Import Inventory (CSV)', 'nav.aiAnalytics': 'AI Analytics',
-  'nav.billing': 'Billing & POS', 'nav.pos': 'Billing Terminal (POS)', 'nav.selfScan': 'Self-Scan Verification', 'nav.billingHistory': 'Billing History', 'nav.customers': 'Customers',
+  'nav.billing': 'Billing & POS', 'nav.pos': 'Billing Terminal (POS)', 'nav.billingHistory': 'Billing History', 'nav.customers': 'Customers',
   'nav.branches': 'Branches',
 
   'billing.title': 'Billing Terminal', 'billing.subtitle': 'Point-of-sale billing with live stock and GST',

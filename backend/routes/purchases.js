@@ -1,6 +1,6 @@
 import express from 'express';
 import db from '../db.js';
-import { authenticateToken, requireShopAccess, resolveBranch } from '../middleware/auth.js';
+import { authenticateToken, requireShopAccess, resolveBranch, resolveBranchFilter } from '../middleware/auth.js';
 import { nextPurchaseNumber } from '../utils/numbering.js';
 
 const router = express.Router();
@@ -31,6 +31,7 @@ router.get('/', authenticateToken, requireShopAccess('inventory:view'), (req, re
   try {
     const shopId = req.shop.id;
     const { supplierId, branchId, startDate, endDate, search, includeVoided } = req.query;
+    const scopedBranchId = resolveBranchFilter(req, branchId);
 
     let query = `
       SELECT p.*, b.name AS branch_name, b.state_code AS branch_state_code,
@@ -44,7 +45,7 @@ router.get('/', authenticateToken, requireShopAccess('inventory:view'), (req, re
 
     if (includeVoided !== 'true') query += ' AND p.is_voided = 0';
     if (supplierId) { query += ' AND p.supplier_id = ?'; params.push(supplierId); }
-    if (branchId) { query += ' AND p.branch_id = ?'; params.push(branchId); }
+    if (scopedBranchId) { query += ' AND p.branch_id = ?'; params.push(scopedBranchId); }
     if (startDate) { query += ' AND date(p.created_at) >= date(?)'; params.push(startDate); }
     if (endDate) { query += ' AND date(p.created_at) <= date(?)'; params.push(endDate); }
     if (search) {
@@ -63,8 +64,8 @@ router.get('/', authenticateToken, requireShopAccess('inventory:view'), (req, re
       FROM purchases WHERE shop_id = ? AND is_voided = 0
       ${startDate ? 'AND date(created_at) >= date(?)' : ''}
       ${endDate ? 'AND date(created_at) <= date(?)' : ''}
-      ${branchId ? 'AND branch_id = ?' : ''}
-    `).get(...[shopId, ...(startDate ? [startDate] : []), ...(endDate ? [endDate] : []), ...(branchId ? [branchId] : [])]);
+      ${scopedBranchId ? 'AND branch_id = ?' : ''}
+    `).get(...[shopId, ...(startDate ? [startDate] : []), ...(endDate ? [endDate] : []), ...(scopedBranchId ? [scopedBranchId] : [])]);
 
     res.json({
       purchases,
@@ -77,6 +78,7 @@ router.get('/', authenticateToken, requireShopAccess('inventory:view'), (req, re
       }
     });
   } catch (err) {
+    if (err.status) return res.status(err.status).json({ error: err.message });
     console.error('List purchases error:', err);
     res.status(500).json({ error: 'Failed to fetch purchases' });
   }
@@ -96,6 +98,9 @@ router.get('/:id', authenticateToken, requireShopAccess('inventory:view'), (req,
     `).get(req.params.id, shopId);
     if (!purchase) {
       return res.status(404).json({ error: 'Purchase not found' });
+    }
+    if (req.userBranchId && Number(purchase.branch_id) !== Number(req.userBranchId)) {
+      return res.status(403).json({ error: 'You do not have access to this branch' });
     }
 
     const items = db.prepare('SELECT * FROM purchase_items WHERE purchase_id = ? ORDER BY id ASC').all(purchase.id);
@@ -327,6 +332,9 @@ router.post('/:id/void', authenticateToken, requireShopAccess('inventory:full'),
     ).get(req.params.id, shopId);
     if (!purchase) {
       return res.status(404).json({ error: 'Purchase not found' });
+    }
+    if (req.userBranchId && Number(purchase.branch_id) !== Number(req.userBranchId)) {
+      return res.status(403).json({ error: 'You do not have access to this branch' });
     }
     if (purchase.is_voided) {
       return res.status(400).json({ error: 'This purchase is already voided' });

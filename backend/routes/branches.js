@@ -54,6 +54,12 @@ router.get('/', authenticateToken, requireShopAccess(), (req, res) => {
   try {
     const shopId = req.shop.id;
     const includeInactive = req.query.includeInactive === 'true';
+    const params = [shopId];
+    let branchFilter = '';
+    if (req.userBranchId) {
+      branchFilter = 'AND b.id = ?';
+      params.push(req.userBranchId);
+    }
     const branches = db.prepare(`
       SELECT b.*,
         (SELECT COUNT(*) FROM customers c WHERE c.branch_id = b.id AND c.is_active = 1) AS customer_count,
@@ -61,9 +67,9 @@ router.get('/', authenticateToken, requireShopAccess(), (req, res) => {
         (SELECT COALESCE(SUM(i.grand_total), 0) FROM invoices i
           WHERE i.branch_id = b.id AND i.is_voided = 0) AS total_sales
       FROM branches b
-      WHERE b.shop_id = ? ${includeInactive ? '' : 'AND b.is_active = 1'}
+      WHERE b.shop_id = ? ${includeInactive ? '' : 'AND b.is_active = 1'} ${branchFilter}
       ORDER BY b.created_at ASC
-    `).all(shopId);
+    `).all(...params);
     res.json({ branches });
   } catch (err) {
     console.error('List branches error:', err);

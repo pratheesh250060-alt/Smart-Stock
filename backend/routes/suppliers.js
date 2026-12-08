@@ -1,6 +1,6 @@
 import express from 'express';
 import db from '../db.js';
-import { authenticateToken, requireShopAccess } from '../middleware/auth.js';
+import { authenticateToken, requireShopAccess, resolveBranchFilter } from '../middleware/auth.js';
 
 const router = express.Router();
 
@@ -105,6 +105,7 @@ router.get('/', authenticateToken, requireShopAccess('products:view'), (req, res
   try {
     const shopId = req.shop.id;
     const { search, stateCode, gstType, branchId, includeArchived } = req.query;
+    const scopedBranchId = resolveBranchFilter(req, branchId);
 
     let query = `
       SELECT s.*, b.name AS branch_name,
@@ -119,7 +120,7 @@ router.get('/', authenticateToken, requireShopAccess('products:view'), (req, res
     const params = [shopId];
 
     if (includeArchived !== 'true') query += ' AND s.status = \'ACTIVE\'';
-    if (branchId) { query += ' AND (s.branch_id = ? OR s.branch_id IS NULL)'; params.push(branchId); }
+    if (scopedBranchId) { query += ' AND (s.branch_id = ? OR s.branch_id IS NULL)'; params.push(scopedBranchId); }
     if (stateCode) { query += ' AND s.state_code = ?'; params.push(String(stateCode)); }
     if (gstType) { query += ' AND s.gst_registration_type = ?'; params.push(String(gstType).toUpperCase()); }
     if (search) {
@@ -131,6 +132,7 @@ router.get('/', authenticateToken, requireShopAccess('products:view'), (req, res
     query += ' ORDER BY s.name ASC LIMIT 500';
     res.json({ suppliers: db.prepare(query).all(...params) });
   } catch (err) {
+    if (err.status) return res.status(err.status).json({ error: err.message });
     console.error('List suppliers error:', err);
     res.status(500).json({ error: 'Failed to fetch suppliers' });
   }

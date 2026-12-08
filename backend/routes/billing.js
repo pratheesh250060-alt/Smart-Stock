@@ -1,6 +1,6 @@
 import express from 'express';
 import db from '../db.js';
-import { authenticateToken, requireShopAccess, resolveBranch } from '../middleware/auth.js';
+import { authenticateToken, requireShopAccess, resolveBranch, resolveBranchFilter } from '../middleware/auth.js';
 import { createSale, parseSettings, allowedPaymentMethods, round2 } from '../services/sales.js';
 
 const router = express.Router();
@@ -50,6 +50,7 @@ router.get('/invoices', authenticateToken, requireShopAccess('billing:view'), (r
   try {
     const shopId = req.shop.id;
     const { invoiceNo, startDate, endDate, branchId, paymentMethod, includeVoided } = req.query;
+    const scopedBranchId = resolveBranchFilter(req, branchId);
 
     let query = `
       SELECT i.*, b.name AS branch_name, u.full_name AS created_by_name,
@@ -63,7 +64,7 @@ router.get('/invoices', authenticateToken, requireShopAccess('billing:view'), (r
     const params = [shopId];
 
     if (includeVoided !== 'true') query += ' AND i.is_voided = 0';
-    if (branchId) { query += ' AND i.branch_id = ?'; params.push(branchId); }
+    if (scopedBranchId) { query += ' AND i.branch_id = ?'; params.push(scopedBranchId); }
     if (invoiceNo) { query += ' AND i.invoice_no LIKE ?'; params.push(`%${String(invoiceNo).trim()}%`); }
     if (paymentMethod) { query += ' AND i.payment_method = ?'; params.push(String(paymentMethod).toUpperCase()); }
     if (startDate) { query += ' AND date(i.created_at) >= date(?)'; params.push(startDate); }
@@ -77,8 +78,8 @@ router.get('/invoices', authenticateToken, requireShopAccess('billing:view'), (r
       FROM invoices WHERE shop_id = ? AND is_voided = 0
       ${startDate ? 'AND date(created_at) >= date(?)' : ''}
       ${endDate ? 'AND date(created_at) <= date(?)' : ''}
-      ${branchId ? 'AND branch_id = ?' : ''}
-    `).get(...[shopId, ...(startDate ? [startDate] : []), ...(endDate ? [endDate] : []), ...(branchId ? [branchId] : [])]);
+      ${scopedBranchId ? 'AND branch_id = ?' : ''}
+    `).get(...[shopId, ...(startDate ? [startDate] : []), ...(endDate ? [endDate] : []), ...(scopedBranchId ? [scopedBranchId] : [])]);
 
     res.json({
       invoices,
@@ -86,6 +87,7 @@ router.get('/invoices', authenticateToken, requireShopAccess('billing:view'), (r
       paymentMethods: allowedPaymentMethods(req.shop)
     });
   } catch (err) {
+    if (err.status) return res.status(err.status).json({ error: err.message });
     console.error('List invoices error:', err);
     res.status(500).json({ error: 'Failed to fetch billing history' });
   }
@@ -107,6 +109,9 @@ router.get('/invoices/:id', authenticateToken, requireShopAccess('billing:view')
     `).get(req.params.id, shopId);
     if (!invoice) {
       return res.status(404).json({ error: 'Invoice not found' });
+    }
+    if (req.userBranchId && Number(invoice.branch_id) !== Number(req.userBranchId)) {
+      return res.status(403).json({ error: 'You do not have access to this branch' });
     }
 
     const items = db.prepare(`
@@ -142,6 +147,9 @@ router.post('/invoices/:id/void', authenticateToken, requireShopAccess('billing:
     ).get(req.params.id, shopId);
     if (!invoice) {
       return res.status(404).json({ error: 'Invoice not found' });
+    }
+    if (req.userBranchId && Number(invoice.branch_id) !== Number(req.userBranchId)) {
+      return res.status(403).json({ error: 'You do not have access to this branch' });
     }
     if (invoice.is_voided) {
       return res.status(400).json({ error: 'This invoice is already voided' });
@@ -235,8 +243,7 @@ router.post('/invoices', authenticateToken, requireShopAccess('billing:add'), (r
       orderDiscount,
       paymentMethod,
       notes,
-      supplyType,
-      source: 'POS'
+      supplyType
     });
 
     res.status(201).json({

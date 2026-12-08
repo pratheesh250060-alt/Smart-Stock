@@ -1,12 +1,12 @@
 import express from 'express';
 import db from '../db.js';
-import { authenticateToken, requireShopAccess } from '../middleware/auth.js';
+import { authenticateToken, requireShopAccess, requireOwner } from '../middleware/auth.js';
 import { seedSampleInventory } from '../sampleData.js';
 
 const router = express.Router();
 
-// Step 3: Create Your Shop
-router.post('/', authenticateToken, (req, res) => {
+// Step 3: Create Your Shop (owner accounts only)
+router.post('/', authenticateToken, requireOwner, (req, res) => {
   try {
     const {
       name,

@@ -5,9 +5,11 @@ import { authenticateToken, requireShopAccess } from '../middleware/auth.js';
 import { sendStaffInvite } from '../services/mailer.js';
 import {
   DEFAULT_MODULES,
+  MODULE_KEYS,
   normalizePermissions,
   parsePermissions,
-  hasModulePermission
+  hasModulePermission,
+  levelValue
 } from '../services/permissions.js';
 
 const router = express.Router();
@@ -63,14 +65,16 @@ function syncAccountStatus(userId) {
 
 function staffRow(shopId, staffRowId) {
   return db.prepare(`
-    SELECT su.id AS staff_id, su.role, su.permissions_json, su.is_active, su.location_id,
+    SELECT su.id AS staff_id, su.role, su.permissions_json, su.is_active, su.location_id, su.branch_id,
       su.created_at AS joined_at, su.updated_at,
       u.id AS user_id, u.full_name, u.email, u.phone, u.staff_id AS employee_id,
       u.is_active AS account_active,
-      l.name AS location_name, l.code AS location_code
+      l.name AS location_name, l.code AS location_code,
+      b.name AS branch_name, b.code AS branch_code
     FROM shop_users su
     JOIN users u ON su.user_id = u.id
     LEFT JOIN locations l ON su.location_id = l.id
+    LEFT JOIN branches b ON su.branch_id = b.id
     WHERE su.id = ? AND su.shop_id = ?
   `).get(staffRowId, shopId);
 }
@@ -91,6 +95,64 @@ function canGrantProtectedPermission(req) {
   return req.userShopRole === 'OWNER';
 }
 
+function managementBlockReason(req, staff) {
+  if (req.userShopRole === 'OWNER') return null;
+  if (Number(staff.user_id) === Number(req.user.id)) {
+    return 'You cannot manage your own staff account';
+  }
+  if (staff.role === 'ADMIN') {
+    return 'Only the owner can manage an administrator account';
+  }
+  if (grantsProtectedAccess(parsePermissions(staff.permissions_json))) {
+    return 'Only the shop owner can manage a staff member with staff-management or settings access';
+  }
+  if (permissionsExceed(staff.permissions_json, req.effectivePermissions)) {
+    return 'You cannot manage a staff member with higher permissions than your own';
+  }
+  return null;
+}
+
+function permissionsExceed(granted, requester) {
+  const target = parsePermissions(granted);
+  const own = parsePermissions(requester);
+  return MODULE_KEYS.some(
+    (key) => levelValue(target.modules?.[key]) > levelValue(own.modules?.[key])
+  );
+}
+
+function validateBranchId(shopId, branchId) {
+  if (branchId === undefined || branchId === null || branchId === '') return null;
+  const branch = db.prepare(
+    'SELECT id FROM branches WHERE id = ? AND shop_id = ? AND is_active = 1'
+  ).get(branchId, shopId);
+  if (!branch) {
+    const err = new Error('Selected branch does not belong to this shop');
+    err.status = 400;
+    throw err;
+  }
+  return Number(branch.id);
+}
+
+function branchAssignmentFor(req, shopId, requestedBranchId, fallbackBranchId = null) {
+  const provided = requestedBranchId !== undefined;
+  let branchId = provided ? requestedBranchId : fallbackBranchId;
+  if (provided) {
+    branchId = validateBranchId(shopId, branchId);
+  } else if (branchId) {
+    const exists = db.prepare('SELECT id FROM branches WHERE id = ? AND shop_id = ?').get(branchId, shopId);
+    branchId = exists ? Number(branchId) : null;
+  }
+  if (req.userBranchId) {
+    if (branchId && Number(branchId) !== Number(req.userBranchId)) {
+      const err = new Error('You do not have access to this branch');
+      err.status = 403;
+      throw err;
+    }
+    branchId = Number(req.userBranchId);
+  }
+  return branchId;
+}
+
 // List staff members for this shop
 router.get('/', authenticateToken, requireShopAccess('staff:view'), (req, res) => {
   try {
@@ -98,14 +160,16 @@ router.get('/', authenticateToken, requireShopAccess('staff:view'), (req, res) =
     const activeOnly = req.query.activeOnly === '1' || req.query.activeOnly === 'true';
 
     let query = `
-      SELECT su.id AS staff_id, su.role, su.permissions_json, su.is_active, su.location_id,
+      SELECT su.id AS staff_id, su.role, su.permissions_json, su.is_active, su.location_id, su.branch_id,
         su.created_at AS joined_at, su.updated_at,
         u.id AS user_id, u.full_name, u.email, u.phone, u.staff_id AS employee_id,
         u.is_active AS account_active,
-        l.name AS location_name, l.code AS location_code
+        l.name AS location_name, l.code AS location_code,
+        b.name AS branch_name, b.code AS branch_code
       FROM shop_users su
       JOIN users u ON su.user_id = u.id
       LEFT JOIN locations l ON su.location_id = l.id
+      LEFT JOIN branches b ON su.branch_id = b.id
       WHERE su.shop_id = ?
     `;
     if (activeOnly) query += ' AND su.is_active = 1';
@@ -132,6 +196,7 @@ router.post('/invite', authenticateToken, requireShopAccess('staff:add'), async 
       permissions,
       role = 'STAFF',
       locationId,
+      branchId,
       staffId
     } = req.body;
 
@@ -165,6 +230,16 @@ router.post('/invite', authenticateToken, requireShopAccess('staff:add'), async 
     const cleanPermissions = buildPermissions(permissions);
     if (!canGrantProtectedPermission(req) && grantsProtectedAccess(cleanPermissions)) {
       return res.status(403).json({ error: 'Only the shop owner can grant staff-management or settings permissions' });
+    }
+    if (!canGrantProtectedPermission(req) && permissionsExceed(cleanPermissions, req.effectivePermissions)) {
+      return res.status(403).json({ error: 'You cannot grant permissions higher than your own access level' });
+    }
+
+    let assignedBranchId = null;
+    if (branchId !== undefined) {
+      assignedBranchId = branchAssignmentFor(req, shopId, branchId);
+    } else if (req.userBranchId) {
+      assignedBranchId = branchAssignmentFor(req, shopId, req.userBranchId);
     }
 
     const requestedStaffId = staffId ? String(staffId).trim().toUpperCase() : null;
@@ -225,18 +300,26 @@ router.post('/invite', authenticateToken, requireShopAccess('staff:add'), async 
     if (existingStaff && existingStaff.is_active) {
       return res.status(409).json({ error: 'This person is already an active staff member of this shop' });
     }
+    if (req.userBranchId && existingStaff?.branch_id &&
+        Number(existingStaff.branch_id) !== Number(req.userBranchId)) {
+      return res.status(403).json({ error: 'You do not have access to this staff member\'s branch' });
+    }
+
+    const finalBranchId = branchId !== undefined
+      ? assignedBranchId
+      : (req.userBranchId ? Number(req.userBranchId) : (existingStaff?.branch_id || null));
 
     if (existingStaff) {
       db.prepare(`
         UPDATE shop_users
-        SET role = ?, permissions_json = ?, is_active = 1, location_id = ?, updated_at = CURRENT_TIMESTAMP
+        SET role = ?, permissions_json = ?, is_active = 1, location_id = ?, branch_id = ?, updated_at = CURRENT_TIMESTAMP
         WHERE id = ?
-      `).run(normalizedRole, JSON.stringify(cleanPermissions), locationId || null, existingStaff.id);
+      `).run(normalizedRole, JSON.stringify(cleanPermissions), locationId || null, finalBranchId, existingStaff.id);
     } else {
       db.prepare(`
-        INSERT INTO shop_users (shop_id, user_id, role, permissions_json, is_active, location_id, updated_at)
-        VALUES (?, ?, ?, ?, 1, ?, CURRENT_TIMESTAMP)
-      `).run(shopId, userId, normalizedRole, JSON.stringify(cleanPermissions), locationId || null);
+        INSERT INTO shop_users (shop_id, user_id, role, permissions_json, is_active, location_id, branch_id, updated_at)
+        VALUES (?, ?, ?, ?, 1, ?, ?, CURRENT_TIMESTAMP)
+      `).run(shopId, userId, normalizedRole, JSON.stringify(cleanPermissions), locationId || null, finalBranchId);
     }
 
     db.prepare('UPDATE users SET is_active = 1 WHERE id = ?').run(userId);
@@ -264,6 +347,7 @@ router.post('/invite', authenticateToken, requireShopAccess('staff:add'), async 
       inviteEmail
     });
   } catch (err) {
+    if (err.status) return res.status(err.status).json({ error: err.message });
     console.error('Invite staff error:', err);
     res.status(500).json({ error: 'Failed to add staff member' });
   }
@@ -281,6 +365,7 @@ router.put('/:staffId', authenticateToken, requireShopAccess('staff:edit'), (req
       permissions,
       role,
       locationId,
+      branchId,
       isActive,
       tempPassword,
       password,
@@ -302,12 +387,20 @@ router.put('/:staffId', authenticateToken, requireShopAccess('staff:edit'), (req
       return res.status(404).json({ error: 'Staff member not found in this shop' });
     }
 
+    if (req.userShopRole !== 'OWNER' && Number(staff.user_id) === Number(req.user.id)) {
+      return res.status(403).json({ error: 'You cannot modify your own staff record. Ask the shop owner to make changes.' });
+    }
+
     if (req.userShopRole !== 'OWNER' && staff.role === 'ADMIN') {
       return res.status(403).json({ error: 'Only the owner can modify an administrator account' });
     }
 
     if (req.userShopRole !== 'OWNER' && grantsProtectedAccess(parsePermissions(staff.permissions_json))) {
       return res.status(403).json({ error: 'Only the shop owner can modify a staff member with staff-management or settings access' });
+    }
+
+    if (req.userShopRole !== 'OWNER' && permissionsExceed(staff.permissions_json, req.effectivePermissions)) {
+      return res.status(403).json({ error: 'You cannot modify a staff member with higher permissions than your own' });
     }
 
     const normalizedRole = role ? String(role).toUpperCase() : null;
@@ -331,7 +424,12 @@ router.put('/:staffId', authenticateToken, requireShopAccess('staff:edit'), (req
       if (!canGrantProtectedPermission(req) && grantsProtectedAccess(cleanPermissions)) {
         return res.status(403).json({ error: 'Only the shop owner can grant staff-management or settings permissions' });
       }
+      if (!canGrantProtectedPermission(req) && permissionsExceed(cleanPermissions, req.effectivePermissions)) {
+        return res.status(403).json({ error: 'You cannot grant permissions higher than your own access level' });
+      }
     }
+
+    const nextBranchId = branchAssignmentFor(req, shopId, branchId, staff.branch_id);
 
     if (email) {
       const cleanEmail = email.toLowerCase().trim();
@@ -374,6 +472,7 @@ router.put('/:staffId', authenticateToken, requireShopAccess('staff:edit'), (req
       SET role = COALESCE(?, role),
           permissions_json = COALESCE(?, permissions_json),
           location_id = ?,
+          branch_id = ?,
           is_active = ?,
           updated_at = CURRENT_TIMESTAMP
       WHERE id = ? AND shop_id = ?
@@ -381,6 +480,7 @@ router.put('/:staffId', authenticateToken, requireShopAccess('staff:edit'), (req
       normalizedRole,
       cleanPermissions ? JSON.stringify(cleanPermissions) : null,
       locationId !== undefined ? (locationId || null) : staff.location_id,
+      nextBranchId,
       nextActive,
       staffId,
       shopId
@@ -396,6 +496,7 @@ router.put('/:staffId', authenticateToken, requireShopAccess('staff:edit'), (req
       staff: serializeStaff(staffRow(shopId, staffId))
     });
   } catch (err) {
+    if (err.status) return res.status(err.status).json({ error: err.message });
     console.error('Update staff error:', err);
     res.status(500).json({ error: 'Failed to update staff member' });
   }
@@ -412,8 +513,9 @@ router.post('/:staffId/revoke', authenticateToken, requireShopAccess('staff:full
       return res.status(404).json({ error: 'Staff member not found in this shop' });
     }
 
-    if (req.userShopRole !== 'OWNER' && staff.role === 'ADMIN') {
-      return res.status(403).json({ error: 'Only the owner can revoke an administrator account' });
+    const blocked = managementBlockReason(req, staff);
+    if (blocked) {
+      return res.status(403).json({ error: blocked });
     }
 
     db.prepare('UPDATE shop_users SET is_active = 0, updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(staffId);
@@ -438,6 +540,11 @@ router.post('/:staffId/activate', authenticateToken, requireShopAccess('staff:fu
       return res.status(404).json({ error: 'Staff member not found in this shop' });
     }
 
+    const blocked = managementBlockReason(req, staff);
+    if (blocked) {
+      return res.status(403).json({ error: blocked });
+    }
+
     db.prepare('UPDATE shop_users SET is_active = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(staffId);
     db.prepare('UPDATE users SET is_active = 1 WHERE id = ?').run(staff.user_id);
 
@@ -459,8 +566,9 @@ router.delete('/:staffId', authenticateToken, requireShopAccess('staff:full'), (
       return res.status(404).json({ error: 'Staff member not found in this shop' });
     }
 
-    if (req.userShopRole !== 'OWNER' && staff.role === 'ADMIN') {
-      return res.status(403).json({ error: 'Only the owner can remove an administrator account' });
+    const blocked = managementBlockReason(req, staff);
+    if (blocked) {
+      return res.status(403).json({ error: blocked });
     }
 
     const transaction = db.transaction(() => {

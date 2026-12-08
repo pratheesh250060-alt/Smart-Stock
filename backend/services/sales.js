@@ -6,8 +6,7 @@ import { normalizeMobile, nextInvoiceNumber } from '../utils/numbering.js';
  *
  * This is the single source of truth for turning a validated cart into an
  * invoice, FEFO batch deductions, inventory-level deductions and stock-ledger
- * entries. It is used by the existing POS route and by the self-scanning
- * staff-verification flow so both interfaces always behave identically.
+ * entries.
  */
 
 const DEFAULT_PAYMENT_METHODS = ['CASH', 'UPI', 'CARD', 'OTHER'];
@@ -52,8 +51,6 @@ function fail(message, status = 400) {
  * @param {string} [options.supplyType]    INTRA | INTER
  * @param {boolean}[options.useQuotedPrices]  Honour item.unitPrice/gstRate/taxInclusive snapshots
  * @param {boolean}[options.taxInclusiveOverride]
- * @param {string} [options.source]        POS | SELF_SCAN
- * @param {number} [options.selfScanOrderId]
  */
 export function createSale({
   shop,
@@ -67,9 +64,7 @@ export function createSale({
   notes,
   supplyType: requestedSupplyType,
   useQuotedPrices = false,
-  taxInclusiveOverride,
-  source = 'POS',
-  selfScanOrderId = null
+  taxInclusiveOverride
 }) {
   const shopId = shop.id;
   const settings = parseSettings(shop);
@@ -155,22 +150,6 @@ export function createSale({
     ).get(productId, shopId).s || 0);
     const sellableStock = Math.max(0, totalStock - expiredQty);
 
-    // Sale location: item override > product default > location holding the most stock
-    const locId = item.locationId || item.location_id || product.default_location_id
-      || db.prepare(`
-        SELECT location_id FROM inventory_levels
-        WHERE shop_id = ? AND product_id = ? AND quantity > 0
-        ORDER BY quantity DESC LIMIT 1
-      `).get(shopId, productId)?.location_id;
-
-    if (!locId) {
-      fail(`"${product.name}" has no storage location with stock to sell from`);
-    }
-
-    const inv = db.prepare(
-      'SELECT quantity FROM inventory_levels WHERE shop_id = ? AND product_id = ? AND location_id = ?'
-    ).get(shopId, productId, locId);
-
     // Multiple lines for the same product share the pool
     const alreadyReserved = preparedItems
       .filter((p) => p.product_id === product.id)
@@ -183,6 +162,31 @@ export function createSale({
       }
       fail(`Insufficient stock for "${product.name}". Available: ${sellableStock}, requested: ${requested}`);
     }
+
+    // Sale location: item override first, otherwise the product default when it
+    // can satisfy the sale, otherwise the location holding the most stock.
+    let locId = item.locationId || item.location_id || null;
+    if (!locId && product.default_location_id) {
+      const defaultQty = Number(db.prepare(
+        'SELECT quantity FROM inventory_levels WHERE shop_id = ? AND product_id = ? AND location_id = ?'
+      ).get(shopId, productId, product.default_location_id)?.quantity || 0);
+      if (defaultQty >= requested) locId = product.default_location_id;
+    }
+    if (!locId) {
+      locId = db.prepare(`
+        SELECT location_id FROM inventory_levels
+        WHERE shop_id = ? AND product_id = ? AND quantity > 0
+        ORDER BY quantity DESC LIMIT 1
+      `).get(shopId, productId)?.location_id;
+    }
+
+    if (!locId) {
+      fail(`"${product.name}" has no storage location with stock to sell from`);
+    }
+
+    const inv = db.prepare(
+      'SELECT quantity FROM inventory_levels WHERE shop_id = ? AND product_id = ? AND location_id = ?'
+    ).get(shopId, productId, locId);
 
     const available = inv ? Number(inv.quantity) : 0;
     if (available < requested) {
@@ -210,8 +214,6 @@ export function createSale({
         : defaultTaxRate);
 
     // Per-product pricing mode: product override falls back to shop default.
-    // Self-scan orders pass the exact snapshot captured at checkout so the
-    // invoice always matches what the customer saw.
     const lineTaxInclusive = useQuotedPrices && item.taxInclusive !== undefined && item.taxInclusive !== null
       ? Number(item.taxInclusive) === 1
       : (product.tax_inclusive === null || product.tax_inclusive === undefined
@@ -281,9 +283,8 @@ export function createSale({
         shop_id, branch_id, invoice_no, customer_id, customer_name, customer_mobile,
         subtotal, discount_total, tax_total, grand_total, tax_inclusive,
         payment_method, payment_status, notes, created_by,
-        supply_type, cgst_total, sgst_total, igst_total, branch_gstin, place_of_supply,
-        source, self_scan_order_id
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PAID', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        supply_type, cgst_total, sgst_total, igst_total, branch_gstin, place_of_supply
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PAID', ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       shopId,
       branch.id,
@@ -304,9 +305,7 @@ export function createSale({
       sgstTotal,
       igstTotal,
       branch.gstin || null,
-      branch.state || (branch.state_code ? `State code ${branch.state_code}` : null),
-      source,
-      selfScanOrderId
+      branch.state || (branch.state_code ? `State code ${branch.state_code}` : null)
     );
     invoiceId = result.lastInsertRowid;
 

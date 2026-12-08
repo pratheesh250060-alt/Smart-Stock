@@ -78,20 +78,22 @@ router.post('/register', (req, res) => {
 // Step 1 & 2: Sign In (owners by email, staff by email or Staff ID)
 router.post('/login', (req, res) => {
   try {
-    const { email, identifier, password } = req.body;
-    const loginId = String(identifier || email || '').trim();
+    const { email, identifier, staffId, password } = req.body;
+    const loginId = String(identifier || email || staffId || '').trim();
 
     if (!loginId || !password) {
       return res.status(400).json({ error: 'Email / Staff ID and password are required' });
     }
 
     // Email logins keep working exactly as before. Anything that is not an
-    // email is treated as a Staff ID (for example STF-1001).
+    // email is treated as a Staff ID (for example STF-1001). Staff IDs are
+    // normalized so accidental spaces/case differences do not block sign-in.
     let user = null;
     if (loginId.includes('@')) {
       user = db.prepare('SELECT * FROM users WHERE lower(email) = lower(?)').get(loginId);
     } else {
-      user = db.prepare('SELECT * FROM users WHERE upper(staff_id) = upper(?)').get(loginId);
+      const normalizedStaffId = loginId.replace(/\s+/g, '').toUpperCase();
+      user = db.prepare('SELECT * FROM users WHERE upper(trim(staff_id)) = ?').get(normalizedStaffId);
     }
 
     if (!user) {
@@ -137,13 +139,15 @@ router.get('/me', authenticateToken, (req, res) => {
     // Owned shops
     const ownedShops = db.prepare('SELECT * FROM shops WHERE owner_id = ? ORDER BY created_at DESC').all(req.user.id);
 
-    // Staff shops (active assignments only), including assigned location details
+    // Staff shops (active assignments only), including assigned location/branch details
     const staffShops = db.prepare(`
-      SELECT s.*, su.role AS staff_role, su.permissions_json, su.location_id,
-        l.name AS assigned_location_name, l.code AS assigned_location_code
+      SELECT s.*, su.role AS staff_role, su.permissions_json, su.location_id, su.branch_id,
+        l.name AS assigned_location_name, l.code AS assigned_location_code,
+        b.name AS assigned_branch_name, b.code AS assigned_branch_code
       FROM shops s
       JOIN shop_users su ON s.id = su.shop_id
       LEFT JOIN locations l ON su.location_id = l.id
+      LEFT JOIN branches b ON su.branch_id = b.id
       WHERE su.user_id = ? AND su.is_active = 1
     `).all(req.user.id).map((shop) => ({
       ...shop,

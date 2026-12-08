@@ -67,13 +67,14 @@ export function requireShopAccess(permission = null) {
     if (shop.owner_id === req.user.id) {
       req.shop = shop;
       req.userShopRole = 'OWNER';
+      req.userBranchId = null;
       req.effectivePermissions = ownerPermissions();
       return next();
     }
 
     // Check staff permissions
     const staffRecord = db.prepare(`
-      SELECT role, permissions_json, is_active
+      SELECT role, permissions_json, is_active, branch_id
       FROM shop_users
       WHERE shop_id = ? AND user_id = ?
     `).get(shopId, req.user.id);
@@ -84,6 +85,7 @@ export function requireShopAccess(permission = null) {
 
     req.shop = shop;
     req.userShopRole = staffRecord.role;
+    req.userBranchId = staffRecord.branch_id || null;
     const perms = parsePermissions(staffRecord.permissions_json);
     req.effectivePermissions = perms;
 
@@ -108,17 +110,25 @@ export function requireShopAccess(permission = null) {
 }
 
 /**
- * Return the shops a user may access, with the effective role and permissions.
- * Owners get every shop they own. Staff get only active shop assignments.
+ * Require the authenticated account itself to be an owner. Used for actions
+ * that are not scoped to a single existing shop (e.g. creating a new shop).
  */
+export function requireOwner(req, res, next) {
+  if (req.user?.role !== 'OWNER') {
+    return res.status(403).json({ error: 'Only a shop owner can perform this action' });
+  }
+  next();
+}
+
 /**
  * Resolve a branch for the current request and verify it belongs to the
  * already-authorized shop (req.shop must be set by requireShopAccess first).
  * Accepts x-branch-id header, query branch_id, or body.branchId / body.branch_id.
+ * Staff assigned to a branch can only use that branch.
  */
 export function resolveBranch(req) {
   const shopId = req.shop.id;
-  const requested =
+  let requested =
     req.headers['x-branch-id'] ||
     req.query.branch_id ||
     req.query.branchId ||
@@ -126,6 +136,15 @@ export function resolveBranch(req) {
     req.params.branchId ||
     req.params.branch_id ||
     null;
+
+  if (req.userBranchId) {
+    if (requested && Number(requested) !== Number(req.userBranchId)) {
+      const err = new Error('You do not have access to this branch');
+      err.status = 403;
+      throw err;
+    }
+    requested = req.userBranchId;
+  }
 
   if (!requested) {
     const err = new Error('Branch is required for this operation');
@@ -150,14 +169,34 @@ export function resolveBranch(req) {
   return branch;
 }
 
+/**
+ * Resolve an optional branch filter for list/report queries. Owners may filter
+ * by any branch (or omit it for all branches). Branch-assigned staff are always
+ * restricted to their own branch and cannot request another branch's data.
+ */
+export function resolveBranchFilter(req, explicitBranchId = null) {
+  const requested = explicitBranchId || null;
+  if (req.userBranchId) {
+    if (requested && Number(requested) !== Number(req.userBranchId)) {
+      const err = new Error('You do not have access to this branch');
+      err.status = 403;
+      throw err;
+    }
+    return Number(req.userBranchId);
+  }
+  return requested ? Number(requested) : null;
+}
+
 export function getAccessibleShops(user, options = {}) {
   const owned = db.prepare('SELECT * FROM shops WHERE owner_id = ? ORDER BY created_at ASC').all(user.id)
     .map((shop) => ({ ...shop, accessRole: 'OWNER', permissions: null }));
 
   const assigned = db.prepare(`
-    SELECT s.*, su.role AS access_role, su.permissions_json, su.location_id
+    SELECT s.*, su.role AS access_role, su.permissions_json, su.location_id, su.branch_id,
+      b.name AS assigned_branch_name, b.code AS assigned_branch_code
     FROM shops s
     JOIN shop_users su ON su.shop_id = s.id
+    LEFT JOIN branches b ON su.branch_id = b.id
     WHERE su.user_id = ? AND su.is_active = 1
     ORDER BY s.created_at ASC
   `).all(user.id).map((shop) => {
